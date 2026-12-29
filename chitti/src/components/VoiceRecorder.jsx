@@ -66,7 +66,7 @@ export default function VoiceRecorder() {
                     message: {
                         author: user?._id,
                         content: 'Audio Message',
-                        file: base64data,
+                        audioUrl: base64data,
                         type: 'Audio',
                     }
                 });
@@ -91,8 +91,8 @@ export default function VoiceRecorder() {
                         showVisualizer={true}
                         onRecordingComplete={(blob) => addAudioElement(blob)}
                         recorderControls={recorderControls}
-                        downloadOnSavePress={true}
-                        downloadFileExtension='mp3'
+                        downloadOnSavePress={false}
+                        downloadFileExtension='webm'
                     />
 
                     <div className='flex flex-row items-center space-x-4 w-full mt-8'>

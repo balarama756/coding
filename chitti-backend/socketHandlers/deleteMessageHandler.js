@@ -1,14 +1,20 @@
+const { canAccessConversation } = require('../utilities/conversationAccess');
 const Message = require('../Models/Message');
 const Conversation = require('../Models/Conversation');
 
 const deleteMessageHandler = async (socket, data, io) => {
-    const { messageId, conversationId, userId, deleteForEveryone } = data;
+    const { messageId, conversationId, deleteForEveryone } = data;
+    const userId = socket.user?.userId;
     try {
+        const conversation = await Conversation.findById(conversationId).populate('participants');
+        if (!canAccessConversation(conversation, userId, messageId)) {
+            return socket.emit('error', { message: 'Not authorized for this conversation or message' });
+        }
         let updatedMessage;
         if (deleteForEveryone) {
             // Clear content and mark deleted for all
-            updatedMessage = await Message.findByIdAndUpdate(
-                messageId,
+            updatedMessage = await Message.findOneAndUpdate(
+                { _id: messageId, author: userId },
                 { content: '', media: [], audioUrl: null, giphyUrl: null, document: null, deletedFor: [] },
                 { new: true }
             );
@@ -20,8 +26,10 @@ const deleteMessageHandler = async (socket, data, io) => {
             );
         }
 
-        const conversation = await Conversation.findById(conversationId).populate('participants');
+
+        if (!updatedMessage) return socket.emit('error', { message: 'Only the author can delete for everyone' });
         conversation.participants.forEach(p => {
+            if (!deleteForEveryone && p._id.toString() !== userId) return;
             if (p.socketId) {
                 io.to(p.socketId).emit('message-deleted', {
                     conversationId,

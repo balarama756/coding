@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import extractLinks from '../../utils/extractLinks';
-import Microlink from '@microlink/react';
-import { Checks, Check, ArrowBendUpLeft, ArrowBendUpRight, Trash, PushPin } from '@phosphor-icons/react';
+import { useState } from 'react';
+import MessageContent from '../MessageContent';
+import { displayMessageText } from '../../utils/messageDisplay';
+import { toast } from 'react-toastify';
+import { Checks, Check, ArrowBendUpLeft, ArrowBendUpRight, Trash, PushPin, Copy } from '@phosphor-icons/react';
 
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -36,9 +37,16 @@ export default function Text({
     const [showActions, setShowActions] = useState(false);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
-    const { links, originalString } = extractLinks(content || '');
+    const handleCopy = async () => {
+        try {
+            await navigator.clipboard.writeText(displayMessageText(content));
+            toast.success('Message copied');
+        } catch {
+            toast.error('Clipboard unavailable. Select the message text to copy it.');
+        }
+    };
 
-    const isRead = seenBy.length > 0;
+    const isRead = seenBy.some(id => (id?._id || id) !== currentUserId);
     const readReceiptStatus = isRead ? 'read' : 'delivered';
 
     const groupedReactions = reactions.reduce((acc, r) => {
@@ -70,7 +78,7 @@ export default function Text({
                     <p className='font-medium text-primary truncate'>
                         ↩ {typeof replyTo.author === 'object' ? replyTo.author?.name : 'Message'}
                     </p>
-                    <p className='truncate text-gray-500 dark:text-gray-400'>{replyTo.content}</p>
+                    <p className='truncate text-gray-500 dark:text-gray-400'>{displayMessageText(replyTo.content)}</p>
                 </div>
             )}
 
@@ -83,13 +91,11 @@ export default function Text({
 
                     {incoming ? (
                         <div className='rounded-2xl rounded-tl-none bg-gray px-5 py-3 dark:bg-boxdark-2 space-y-2'>
-                            <p dangerouslySetInnerHTML={{ __html: originalString }} />
-                            {links.length > 0 && <Microlink style={{ width: '100%' }} url={links[0]} />}
+                            <p className='whitespace-pre-wrap break-words'><MessageContent content={content} /></p>
                         </div>
                     ) : (
                         <div className='rounded-2xl rounded-br-none bg-primary px-5 py-3 space-y-2'>
-                            <p className='text-white' dangerouslySetInnerHTML={{ __html: originalString }} />
-                            {links.length > 0 && <Microlink style={{ width: '100%' }} url={links[0]} />}
+                            <p className='text-white whitespace-pre-wrap break-words'><MessageContent content={content} /></p>
                         </div>
                     )}
 
@@ -152,8 +158,9 @@ export default function Text({
             </div>
 
             {/* Other action icons — below bubble on hover */}
-            {showActions && (
+            {(
                 <div className={`flex items-center gap-2 mt-1 ${!incoming ? 'justify-end' : 'justify-start'}`}>
+                    <button onClick={handleCopy} title='Copy message' aria-label='Copy message' className='text-gray-400 hover:text-primary'><Copy size={14} /></button>
                     <button onClick={() => onReply?.(messageId)} title='Reply' className='text-gray-400 hover:text-primary'>
                         <ArrowBendUpLeft size={14} />
                     </button>

@@ -1,16 +1,18 @@
 import { MagnifyingGlass, PencilSimple, X, UsersThree } from '@phosphor-icons/react'
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { getConversations, getUsers, startConversation, getUnreadCount } from '../../utils/api'
 import { setConversations, setActiveConversation, addConversation, updateParticipantStatus, setUnreadCounts } from '../../redux/slices/conversation'
 import { clearMessages } from '../../redux/slices/message'
 import { getSocket } from '../../utils/socket'
+import ConversationPreview from '../../components/ConversationPreview';
 import GroupModal from '../../components/GroupModal'
 
 export default function ChatList() {
   const dispatch = useDispatch();
   const { conversations, activeConversation, unreadCounts = {} } = useSelector((state) => state.conversation);
   const { user } = useSelector((state) => state.auth);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showUserList, setShowUserList] = useState(false);
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -80,10 +82,6 @@ export default function ChatList() {
       dispatch(clearMessages());
       setShowUserList(false);
 
-      const socket = getSocket();
-      if (socket) {
-        socket.emit('direct-chat-history', { conversationId: conversation._id });
-      }
     } catch (error) {
       console.error('Error starting conversation:', error);
     }
@@ -92,10 +90,6 @@ export default function ChatList() {
   const handleSelectConversation = (conversation) => {
     dispatch(setActiveConversation(conversation));
     dispatch(clearMessages());
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('direct-chat-history', { conversationId: conversation._id });
-    }
   };
 
   const getOtherParticipant = (conversation) => {
@@ -115,21 +109,9 @@ export default function ChatList() {
     return other?.avatar || `https://ui-avatars.com/api/?name=${other?.name}`;
   };
 
-  const getLastMessage = (conversation) => {
-    if (conversation.messages && conversation.messages.length > 0) {
-      const lastMsg = conversation.messages[conversation.messages.length - 1];
-      if (lastMsg.type === 'Text') return lastMsg.content || 'Message';
-      if (lastMsg.type === 'Media') return '📷 Photo';
-      if (lastMsg.type === 'Audio') return '🎤 Voice message';
-      if (lastMsg.type === 'Document') return '📄 Document';
-      if (lastMsg.type === 'Giphy') return '🎬 GIF';
-    }
-    return 'Start a conversation';
-  };
-
   const filteredConversations = conversations.filter(conv => {
     const name = conv.isGroup ? conv.groupName : getOtherParticipant(conv)?.name;
-    return name?.toLowerCase().includes(searchQuery.toLowerCase());
+    return (!unreadOnly || unreadCounts[conv._id] > 0) && name?.toLowerCase().includes(searchQuery.toLowerCase());
   });
 
   const filteredUsers = users.filter(u =>
@@ -179,11 +161,15 @@ export default function ChatList() {
           </span>
         </form>
 
+        <div className='flex gap-2 mb-4' aria-label='Conversation filters'>
+          <button type='button' aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)} className={`rounded-full px-3 py-1 text-sm ${!unreadOnly ? 'bg-primary text-white' : 'bg-gray dark:bg-boxdark-2'}`}>All</button>
+          <button type='button' aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)} className={`rounded-full px-3 py-1 text-sm ${unreadOnly ? 'bg-primary text-white' : 'bg-gray dark:bg-boxdark-2'}`}>Unread</button>
+        </div>
         {/* Conversation list */}
         <div className='no-scrollbar overflow-auto max-h-full space-y-2.5'>
           {filteredConversations.length === 0 ? (
             <div className='text-center py-8 text-gray-500 text-sm'>
-              No conversations yet.<br />
+              {searchQuery || unreadOnly ? 'No matching conversations.' : 'No conversations yet.'}<br />
               <button onClick={handleOpenUserList} className='text-primary mt-1 underline'>
                 Start one!
               </button>
@@ -221,7 +207,7 @@ export default function ChatList() {
                         </span>
                       )}
                     </div>
-                    <p className='text-sm truncate'>{getLastMessage(conversation)}</p>
+                    <p className='text-sm truncate'><ConversationPreview conversation={conversation} userId={user?._id} /></p>
                   </div>
                 </div>
               );

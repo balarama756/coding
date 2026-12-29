@@ -8,9 +8,10 @@ import Signup from './pages/auth/Signup'
 import Verification from './pages/auth/Verification'
 import Layout from './layout'
 import ProfilePage from './pages/ProfilePage'
-import { setAuthToken, getMe } from './utils/api'
+import { setAuthToken, getMe, updatePublicKey } from './utils/api'
 import { connectSocket } from './utils/socket'
 import { updateUser } from './redux/slices/auth'
+import { ensureUserKeyPair } from './utils/e2ee'
 
 export default function App() {
   const dispatch = useDispatch();
@@ -27,10 +28,21 @@ export default function App() {
     if (isLoggedIn && token) {
       setAuthToken(token);
       connectSocket(token);
-      // Fetch fresh user data
+      // Fetch fresh user data and sync E2EE public key
       getMe()
-        .then((data) => {
-          dispatch(updateUser(data.data.user));
+        .then(async (data) => {
+          const freshUser = data.data.user;
+          dispatch(updateUser(freshUser));
+
+          try {
+            const keys = await ensureUserKeyPair(freshUser._id);
+            if (keys?.publicKeyJwk && freshUser.publicKey !== keys.publicKeyJwk) {
+              await updatePublicKey(keys.publicKeyJwk);
+              dispatch(updateUser({ ...freshUser, publicKey: keys.publicKeyJwk }));
+            }
+          } catch (e2eeErr) {
+            console.error('E2EE key setup failed:', e2eeErr);
+          }
         })
         .catch((err) => {
           console.error('Failed to fetch user info:', err);

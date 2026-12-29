@@ -35,6 +35,11 @@ export const updatePassword = async (data) => {
     return response.data;
 };
 
+export const updatePublicKey = async (publicKey) => {
+    const response = await axiosInstance.patch('/user/public-key', { publicKey });
+    return response.data;
+};
+
 // Conversation APIs
 export const startConversation = async (userId) => {
     const response = await axiosInstance.post('/user/start-conversations', { userId });

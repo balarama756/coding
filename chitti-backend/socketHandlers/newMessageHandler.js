@@ -2,23 +2,35 @@ const Conversation = require("../Models/Conversation");
 const Message = require("../Models/Message");
 
 const newMessageHandler = async (socket, data, io) => {
-    console.log(data, 'new-message');
+
 
     const { message, conversationId } = data;
+    const authenticatedUserId = socket.user?.userId;
 
-    const { author, content, media, audioUrl, document, type, giphyUrl, replyTo } = message;
+    const { content, media, audioUrl, document, type, giphyUrl, replyTo } = message;
 
     try {
-        //  1. Find the conversationId
+        //  1. Find the conversationId and verify participant membership
         const conversation = await Conversation.findById(conversationId);
 
         if (!conversation) {
             return socket.emit('error', { message: 'Conversation not found!' });
         }
 
-        // 2. Create a new Message using the Message Model
+        const isParticipant = conversation.participants.some(
+            (id) => id.toString() === authenticatedUserId
+        );
+        if (!isParticipant) {
+            return socket.emit('error', { message: 'Not authorized for this conversation!' });
+        }
+
+        if (replyTo && !conversation.messages.some(id => id.toString() === replyTo)) {
+            return socket.emit('error', { message: 'Reply must belong to this conversation' });
+        }
+
+        // 2. Create a new Message using the authenticated socket user as author
         const newMessage = await Message.create({
-            author, content, media, audioUrl, document, type, giphyUrl, replyTo: replyTo || null
+            author: authenticatedUserId, content, media, audioUrl, document, type, giphyUrl, replyTo: replyTo || null
         });
 
         // 3. Push the messageId to mesaages array in conversation

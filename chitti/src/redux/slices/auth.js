@@ -2,7 +2,7 @@ import { createSlice } from '@reduxjs/toolkit';
 import axios from '../../utils/axios';
 import { toast } from 'react-toastify';
 import { setAuthToken } from '../../utils/api';
-import { connectSocket } from '../../utils/socket';
+import { connectSocket, disconnectSocket } from '../../utils/socket';
 
 const initialState = {
     isLoading: false,
@@ -148,8 +148,16 @@ export function LoginUser(formValues, navigate) {
 }
 
 export function LogoutUser(navigate) {
-    return async (dispatch) => {
+    return async (dispatch, getState) => {
         try {
+            const userId = getState().auth.user?._id;
+            if (userId) sessionStorage.removeItem(`chitti_unlocked_${userId}`);
+            disconnectSocket();
+            setAuthToken(null);
+            dispatch({ type: 'conversation/setConversations', payload: [] });
+            dispatch({ type: 'conversation/setActiveConversation', payload: null });
+            dispatch({ type: 'conversation/setUnreadCounts', payload: {} });
+            dispatch({ type: 'message/clearMessages' });
             dispatch(logoutSuccess());
             navigate('/');
             toast.success('Logged out Successfully!');

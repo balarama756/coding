@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Gif, Microphone, PaperPlaneTilt, Phone, VideoCamera, MagnifyingGlass, PushPin, X, ArrowLeft } from '@phosphor-icons/react';
+import { useState, useEffect, useRef } from 'react';
+import { Gif, Microphone, PaperPlaneTilt, Phone, VideoCamera, MagnifyingGlass, PushPin, X, ArrowLeft, LockSimple } from '@phosphor-icons/react';
 import Dropdown from '../../components/Dropdown';
 import EmojiPicker from '../../components/EmojiPicker';
 import UserInfo from './UserInfo';
@@ -7,15 +7,17 @@ import Giphy from '../../components/Giphy';
 import { useDispatch, useSelector } from 'react-redux';
 import { ToggleAudioModal } from '../../redux/slices/app';
 import Attachment from '../../components/Attachment';
-import MsgSeparator from '../../components/MsgSeparator';
 import TypinhIndicator from '../../components/TypinhIndicator';
-import { TextMessage } from '../../components/Messages';
+import { TextMessage, VoiceMessage } from '../../components/Messages';
 import VideoRoom from '../../components/VideoRoom';
 import AudioRoom from '../../components/AudioRoom';
 import { getSocket } from '../../utils/socket';
 import { addMessage, setMessages, setTyping, updateMessageSeen, updateMessageReaction, deleteMessage, setPinnedMessages } from '../../redux/slices/message';
 import { updateConversationLastMessage, incrementUnread, setActiveConversation } from '../../redux/slices/conversation';
-import { searchMessages } from '../../utils/api';
+import { toast } from 'react-toastify';
+import { displayMessageText, searchLocalMessages } from '../../utils/messageDisplay';
+import { getPrivateKey, deriveSharedAesKey, encryptText, decryptText, isEncryptedPayload } from '../../utils/e2ee';
+import { playNotificationChime, showBrowserNotification } from '../../utils/notifications';
 
 export default function Inbox() {
     const dispatch = useDispatch();
@@ -28,14 +30,27 @@ export default function Inbox() {
     const [videoCall, setVideoCall] = useState(false);
     const [audioCall, setAudioCall] = useState(false);
     const [gifOpen, setGifOpen] = useState(false);
-    const [inputValue, setInputValue] = useState('');
-    const [typingTimeout, setTypingTimeout] = useState(null);
+    // Keep drafts only in memory; no plaintext is saved to browser storage.
+    const [drafts, setDrafts] = useState({});
+    const draftKey = `${user?._id}:${activeConversation?._id}`;
+    const inputValue = drafts[draftKey] || '';
+    const setInputValue = value => setDrafts(previous => ({
+        ...previous,
+        [draftKey]: typeof value === 'function' ? value(previous[draftKey] || '') : value,
+    }));
+    useEffect(() => { setDrafts({}); }, [user?._id]);
+    const typingTimeout = useRef(null);
+    const typingActive = useRef(false);
     const [replyTo, setReplyTo] = useState(null); // { _id, content, author }
     const [forwardModal, setForwardModal] = useState(null); // messageId
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
-    const [searchResults, setSearchResults] = useState([]);
+    const [searchResults, setSearchResults] = useState(null);
     const [showPinned, setShowPinned] = useState(false);
+    const [sharedKey, setSharedKey] = useState(null);
+    const keyPromiseRef = useRef(Promise.resolve(null));
+    const activeIdRef = useRef(null);
+    activeIdRef.current = activeConversation?._id;
 
     const messagesEndRef = useRef(null);
 
@@ -61,6 +76,43 @@ export default function Inbox() {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
+    useEffect(() => {
+        setReplyTo(null);
+        setSearchQuery('');
+        setSearchResults(null);
+        setForwardModal(null);
+        typingActive.current = false;
+        return () => clearTimeout(typingTimeout.current);
+    }, [activeConversation?._id]);
+
+    // Await this conversation's key before handling history or sending text.
+    useEffect(() => {
+        let cancelled = false;
+        setSharedKey(null);
+        const keyPromise = (async () => {
+            if (isGroup || !user?._id || !otherParticipant?.publicKey) return null;
+            try {
+                const privateKey = await getPrivateKey(user._id);
+                return await deriveSharedAesKey(privateKey, otherParticipant.publicKey);
+            } catch (error) {
+                console.error('Unable to initialize message encryption:', error);
+                return null;
+            }
+        })();
+        keyPromiseRef.current = keyPromise;
+        keyPromise.then(key => { if (!cancelled) setSharedKey(key); });
+        return () => { cancelled = true; };
+    }, [activeConversation?._id, isGroup, user?._id, otherParticipant?.publicKey]);
+
+    const decryptMessageObj = async (msg, key) => {
+        if (!msg) return msg;
+        const decryptedContent = await decryptText(msg.content, key);
+        const decryptedReply = msg.replyTo && typeof msg.replyTo === 'object'
+            ? { ...msg.replyTo, content: await decryptText(msg.replyTo.content, key) }
+            : msg.replyTo;
+        return { ...msg, _encrypted: isEncryptedPayload(msg.content), content: decryptedContent, replyTo: decryptedReply };
+    };
+
     // Mark messages as seen when conversation opens
     useEffect(() => {
         if (!activeConversation || !user) return;
@@ -74,9 +126,16 @@ export default function Inbox() {
         const socket = getSocket();
         if (!socket) return;
 
-        socket.on('chat-history', (data) => {
+        const onSocketError = data => toast.error(data?.message || 'Unable to complete the chat action');
+        socket.on('error', onSocketError);
+
+        socket.on('chat-history', async (data) => {
             if (data.conversationId === activeConversation?._id) {
-                dispatch(setMessages(data.history || []));
+                const history = data.history || [];
+                const key = await keyPromiseRef.current;
+                const decrypted = await Promise.all(history.map(m => decryptMessageObj(m, key)));
+                if (activeIdRef.current !== data.conversationId) return;
+                dispatch(setMessages(decrypted));
                 // Set pinned messages from conversation
                 if (activeConversation?.pinnedMessages) {
                     dispatch(setPinnedMessages(activeConversation.pinnedMessages));
@@ -84,13 +143,27 @@ export default function Inbox() {
             }
         });
 
-        socket.on('new-direct-message', (data) => {
-            if (data.conversationId === activeConversation?._id) {
-                dispatch(addMessage(data.message));
+        socket.on('new-direct-message', async (data) => {
+            const msgAuthorId = data.message?.author?._id || data.message?.author;
+            const isFromOther = msgAuthorId && msgAuthorId !== user?._id;
+            const decryptedMsg = data.conversationId === activeConversation?._id
+                ? await decryptMessageObj(data.message, await keyPromiseRef.current)
+                : data.message;
+
+            if (isFromOther) {
+                playNotificationChime();
+                showBrowserNotification(
+                    otherParticipant?.name || 'New Message',
+                    decryptedMsg?.content?.startsWith('E2EE::') ? '🔒 New encrypted message' : (decryptedMsg?.content || 'Sent a message')
+                );
+            }
+
+            if (data.conversationId === activeIdRef.current) {
+                dispatch(addMessage(decryptedMsg));
             } else {
                 dispatch(incrementUnread({ conversationId: data.conversationId }));
             }
-            dispatch(updateConversationLastMessage({ conversationId: data.conversationId, message: data.message }));
+            dispatch(updateConversationLastMessage({ conversationId: data.conversationId, message: decryptedMsg }));
         });
 
         socket.on('start-typing', (data) => {
@@ -123,7 +196,12 @@ export default function Inbox() {
                 dispatch(setPinnedMessages(data.pinnedMessages));
         });
 
+        if (activeConversation?._id) {
+            socket.emit('direct-chat-history', { conversationId: activeConversation._id });
+        }
+
         return () => {
+            socket.off('error', onSocketError);
             socket.off('chat-history');
             socket.off('new-direct-message');
             socket.off('start-typing');
@@ -135,17 +213,28 @@ export default function Inbox() {
         };
     }, [activeConversation?._id]);
 
-    const handleSendMessage = (e) => {
+    const handleSendMessage = async (e) => {
         e.preventDefault();
         if (!inputValue.trim() || !activeConversation) return;
         const socket = getSocket();
         if (!socket) return;
 
+        const plain = inputValue.trim();
+        const conversationId = activeConversation._id;
+        const key = await keyPromiseRef.current;
+        if (activeIdRef.current !== conversationId) return;
+        if (!isGroup && otherParticipant?.publicKey && !key) {
+            toast.error('Encryption is unavailable on this device. Your message has not been sent.');
+            return;
+        }
+        const payloadContent = key ? await encryptText(plain, key) : plain;
+        if (activeIdRef.current !== conversationId) return;
+
         socket.emit('new-message', {
             conversationId: activeConversation._id,
             message: {
                 author: user?._id,
-                content: inputValue.trim(),
+                content: payloadContent,
                 type: 'Text',
                 replyTo: replyTo?._id || null,
             },
@@ -164,15 +253,19 @@ export default function Inbox() {
             ? activeConversation.participants.filter(p => p._id !== user?._id)
             : [otherParticipant];
 
-        targets.forEach(p => {
-            if (p) socket.emit('start-typing', { conversationId: activeConversation._id, userId: p._id });
-        });
-
-        if (typingTimeout) clearTimeout(typingTimeout);
-        setTypingTimeout(setTimeout(() => handleStopTyping(), 2000));
+        if (!typingActive.current) {
+            typingActive.current = true;
+            targets.forEach(p => {
+                if (p) socket.emit('start-typing', { conversationId: activeConversation._id, userId: p._id });
+            });
+        }
+        clearTimeout(typingTimeout.current);
+        typingTimeout.current = setTimeout(() => handleStopTyping(), 2000);
     };
 
     const handleStopTyping = () => {
+        clearTimeout(typingTimeout.current);
+        typingActive.current = false;
         const socket = getSocket();
         if (!socket || !activeConversation) return;
         const targets = isGroup
@@ -196,7 +289,13 @@ export default function Inbox() {
         socket.emit('delete-message', { messageId, conversationId: activeConversation._id, userId: user._id, deleteForEveryone });
     };
 
-    const handleForward = (messageId) => setForwardModal(messageId);
+    const handleForward = (messageId) => {
+        if (messages.find(message => message._id === messageId)?._encrypted) {
+            toast.info('Copy this encrypted message and send it in the destination chat.');
+            return;
+        }
+        setForwardModal(messageId);
+    };
 
     const handlePin = (messageId) => {
         const socket = getSocket();
@@ -205,15 +304,9 @@ export default function Inbox() {
         socket.emit('pin-message', { messageId, conversationId: activeConversation._id, pin: !isPinned });
     };
 
-    const handleSearch = async (e) => {
+    const handleSearch = (e) => {
         e.preventDefault();
-        if (!searchQuery.trim()) return;
-        try {
-            const res = await searchMessages(activeConversation._id, searchQuery);
-            setSearchResults(res.data.messages || []);
-        } catch (err) {
-            console.error(err);
-        }
+        setSearchResults(searchLocalMessages(messages, searchQuery, user?._id));
     };
 
     const formatTime = (dateStr) => {
@@ -261,7 +354,18 @@ export default function Inbox() {
                                 <img src={getDisplayAvatar()} alt='avatar' className='h-full w-full object-cover object-center' />
                             </div>
                             <div>
-                                <h5 className='font-medium text-black dark:text-white'>{getDisplayName()}</h5>
+                                <div className='flex items-center gap-2'>
+                                    <h5 className='font-medium text-black dark:text-white'>{getDisplayName()}</h5>
+                                    {sharedKey && (
+                                        <span
+                                            title='End-to-End Encrypted (ECDH + AES-GCM)'
+                                            className='inline-flex items-center gap-1 rounded-full bg-green-100 dark:bg-green-900/30 px-2 py-0.5 text-[11px] font-medium text-green-700 dark:text-green-400'
+                                        >
+                                            <LockSimple size={12} weight='bold' />
+                                            E2EE
+                                        </span>
+                                    )}
+                                </div>
                                 <p className='text-sm'>{getStatusLine()}</p>
                             </div>
                         </div>
@@ -285,20 +389,20 @@ export default function Inbox() {
                     <form onSubmit={handleSearch} className='flex items-center gap-2 px-6 py-2 border-b border-stroke dark:border-strokedark bg-gray dark:bg-boxdark-2'>
                         <input
                             type='text'
-                            placeholder='Search messages...'
+                            placeholder='Search loaded messages on this device...'
                             value={searchQuery}
-                            onChange={e => { setSearchQuery(e.target.value); if (!e.target.value) setSearchResults([]); }}
+                            onChange={e => { setSearchQuery(e.target.value); if (!e.target.value) setSearchResults(null); }}
                             className='flex-1 rounded border border-stroke bg-white dark:bg-boxdark py-1.5 px-3 text-sm outline-none focus:border-primary dark:border-strokedark dark:text-white'
                         />
                         <button type='submit' className='text-primary text-sm font-medium'>Search</button>
-                        <button type='button' onClick={() => { setSearchOpen(false); setSearchResults([]); setSearchQuery(''); }}><X size={16} /></button>
+                        <button type='button' onClick={() => { setSearchOpen(false); setSearchResults(null); setSearchQuery(''); }}><X size={16} /></button>
                     </form>
                 )}
 
                 {/* Search results */}
-                {searchResults.length > 0 && (
+                {searchResults !== null && (
                     <div className='px-6 py-2 border-b border-stroke dark:border-strokedark bg-gray dark:bg-boxdark-2 max-h-40 overflow-auto space-y-1'>
-                        <p className='text-xs text-gray-400 mb-1'>{searchResults.length} result(s)</p>
+                        <p className='text-xs text-gray-400 mb-1'>{searchResults.length} result(s) in loaded messages</p>
                         {searchResults.map(m => (
                             <div key={m._id} className='text-sm px-3 py-1.5 rounded bg-white dark:bg-boxdark border border-stroke dark:border-strokedark'>
                                 <span className='text-xs text-gray-400 mr-2'>{formatTime(m.createdAt)}</span>
@@ -315,7 +419,7 @@ export default function Inbox() {
                         {pinnedMessages.map(id => {
                             const msg = messages.find(m => m._id === id);
                             return msg ? (
-                                <div key={id} className='text-sm truncate text-gray-700 dark:text-gray-300'>{msg.content}</div>
+                                <div key={id} className='text-sm truncate text-gray-700 dark:text-gray-300'>{displayMessageText(msg.content)}</div>
                             ) : null;
                         })}
                     </div>
@@ -335,6 +439,20 @@ export default function Inbox() {
                             const deletedForMe = msg.deletedFor?.includes(user?._id);
 
                             if (deletedForMe && !msg._deleted) return null;
+
+                            if (msg.type === 'Audio' && !isDeleted) {
+                                return (
+                                    <VoiceMessage
+                                        key={msg._id || index}
+                                        author={authorName}
+                                        audioUrl={msg.audioUrl}
+                                        incoming={!isOwn}
+                                        timestamp={formatTime(msg.createdAt)}
+                                        seenBy={msg.seenBy || []}
+                                        currentUserId={user?._id}
+                                    />
+                                );
+                            }
 
                             return (
                                 <TextMessage
@@ -369,7 +487,7 @@ export default function Inbox() {
                             <p className='text-primary font-medium text-xs'>
                                 ↩ {typeof replyTo.author === 'object' ? replyTo.author?.name : (replyTo.authorName || 'Reply')}
                             </p>
-                            <p className='text-gray-600 dark:text-gray-300 truncate text-xs'>{replyTo.content}</p>
+                            <p className='text-gray-600 dark:text-gray-300 truncate text-xs'>{displayMessageText(replyTo.content)}</p>
                         </div>
                         <button onClick={() => setReplyTo(null)} className='ml-2 flex-shrink-0'><X size={16} /></button>
                     </div>

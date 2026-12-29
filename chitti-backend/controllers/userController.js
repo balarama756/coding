@@ -113,7 +113,8 @@ exports.startConversation = catchAsync(async (req, res, next) => {
 
     // Check if a conversation between those two users alreay exists
     let conversation = await Conversation.findOne({
-        participants: { $all: [userId, _id] },
+        participants: { $all: [userId, _id], $size: 2 },
+        isGroup: { $ne: true },
     }).populate('messages').populate('participants');
 
     if (conversation) {
@@ -209,7 +210,7 @@ exports.searchMessages = catchAsync(async (req, res, next) => {
     const { q, conversationId } = req.query;
     if (!q) return res.status(400).json({ status: 'error', message: 'Query required' });
 
-    const conversation = await Conversation.findById(conversationId).select('messages');
+    const conversation = await Conversation.findOne({ _id: conversationId, participants: req.user._id }).select('messages');
     if (!conversation) return res.status(404).json({ status: 'error', message: 'Conversation not found' });
 
     const Message = require('../Models/Message');
@@ -238,4 +239,23 @@ exports.getUnreadCount = catchAsync(async (req, res, next) => {
     }
 
     res.status(200).json({ status: 'success', data: { unreadCounts } });
+});
+
+// UPDATE E2EE PUBLIC KEY
+exports.updatePublicKey = catchAsync(async (req, res, next) => {
+    const { publicKey } = req.body;
+    if (!publicKey || typeof publicKey !== 'string') {
+        return res.status(400).json({ status: 'error', message: 'Valid publicKey is required' });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+        req.user._id,
+        { publicKey },
+        { new: true }
+    ).select('publicKey');
+
+    res.status(200).json({
+        status: 'success',
+        data: { publicKey: updatedUser.publicKey },
+    });
 });

@@ -9,6 +9,7 @@ router.get('/me', userController.getMe);
 router.patch('/me', userController.updateMe);
 router.patch('/avatar', userController.updateAvatar);
 router.patch('/password', userController.updatePassword);
+router.patch('/public-key', userController.updatePublicKey);
 
 router.get('/users', userController.getUsers);
 router.post('/start-conversations', userController.startConversation);

@@ -7,8 +7,9 @@ const pinMessageHandler = async (socket, data, io) => {
             ? { $addToSet: { pinnedMessages: messageId } }
             : { $pull: { pinnedMessages: messageId } };
 
-        const conversation = await Conversation.findByIdAndUpdate(conversationId, update, { new: true }).populate('participants');
+        const conversation = await Conversation.findOneAndUpdate({ _id: conversationId, participants: socket.user?.userId, messages: messageId }, update, { new: true }).populate('participants');
 
+        if (!conversation) return socket.emit('error', { message: 'Not authorized for this conversation or message' });
         conversation.participants.forEach(p => {
             if (p.socketId) {
                 io.to(p.socketId).emit('pin-updated', {

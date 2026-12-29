@@ -2,10 +2,20 @@ const Message = require('../Models/Message');
 const Conversation = require('../Models/Conversation');
 
 const forwardMessageHandler = async (socket, data, io) => {
-    const { messageId, toConversationId, authorId } = data;
+    const { messageId, toConversationId } = data;
+    const authorId = socket.user?.userId;
     try {
         const original = await Message.findById(messageId);
         if (!original) return socket.emit('error', { message: 'Message not found' });
+
+        const source = await Conversation.findOne({ messages: messageId, participants: authorId }).select('_id');
+        const conversation = await Conversation.findOne({ _id: toConversationId, participants: authorId });
+        if (!source || !conversation || original.deletedFor?.some(id => id.toString() === authorId)) {
+            return socket.emit('error', { message: 'Not authorized to forward this message' });
+        }
+        if (original.content?.startsWith('E2EE::')) {
+            return socket.emit('error', { message: 'Encrypted messages cannot be forwarded by the server. Copy and send the text instead.' });
+        }
 
         const forwarded = await Message.create({
             author: authorId,
@@ -17,8 +27,6 @@ const forwardMessageHandler = async (socket, data, io) => {
             type: original.type,
         });
 
-        const conversation = await Conversation.findById(toConversationId);
-        if (!conversation) return socket.emit('error', { message: 'Conversation not found' });
 
         conversation.messages.push(forwarded._id);
         await conversation.save();

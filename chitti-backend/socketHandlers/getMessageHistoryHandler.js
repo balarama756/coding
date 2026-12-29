@@ -5,15 +5,22 @@ const chatHistoryHandler = async (Socket, data) => {
 
         // Converstion ID
         const { conversationId } = data;
-
-        console.log(data, 'conversation Id');
+        const authenticatedUserId = Socket.user?.userId;
 
         // Find the conversation by ID and populate the message
+        const conversation = await Conversation.findById(conversationId)
+            .select('messages participants')
+            .populate({ path: 'messages', populate: { path: 'replyTo', select: 'content author' } });
 
-        const conversation = await Conversation.findById(conversationId).select('messages').populate({ path: 'messages', populate: { path: 'replyTo', select: 'content author' } });
+        if (!conversation) {
+            return Socket.emit('error', { message: 'Conversation not found' });
+        }
 
-        if(!conversation) {
-            return Socket.emit('error', {message: 'Conversation not found'});
+        const isParticipant = conversation.participants.some(
+            (id) => id.toString() === authenticatedUserId
+        );
+        if (!isParticipant) {
+            return Socket.emit('error', { message: 'Not authorized for this conversation' });
         }
 
         // Prepare the response data

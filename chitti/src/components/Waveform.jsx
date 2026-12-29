@@ -5,10 +5,11 @@ import { Pause, Play } from '@phosphor-icons/react';
 
 export default function Waveform(props) {
 
-    const { incoming } = props;
+    const { incoming, audioUrl } = props;
     const WaveformRef = useRef(null);
     const [wavesurfer, setWavesurfer] = useState(null);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [playbackRate, setPlaybackRate] = useState(1);
     const [currentTime, setCurrentTime] = useState('0:00');
     const [duration, setDuration] = useState('0:00');
 
@@ -18,7 +19,7 @@ export default function Waveform(props) {
                 container: WaveformRef.current,
                 waveColor: '#3C50E0',
                 progressColor: '#80CAEE',
-                url: AudioFile,
+                url: audioUrl || AudioFile,
                 renderFunction: (channels, ctx) => {
                     const { width, height } = ctx.canvas;
                     const scale = channels[0].length / width;
@@ -76,7 +77,7 @@ export default function Waveform(props) {
             };
 
         }
-    }, []);
+    }, [audioUrl]);
 
     const formatTime = (time) => {
         const minutes = Math.floor(time / 60);
@@ -84,6 +85,15 @@ export default function Waveform(props) {
 
         return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`
 
+    };
+
+    const handleCycleSpeed = () => {
+        const rates = [1, 1.5, 2];
+        const nextRate = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
+        setPlaybackRate(nextRate);
+        if (wavesurfer) {
+            wavesurfer.setPlaybackRate(nextRate);
+        }
     };
 
     const handlePlayPause = () => {
@@ -110,8 +120,16 @@ export default function Waveform(props) {
                 <div className='w-full !z-0' ref={WaveformRef} style={{overflow: 'hidden'}}>
 
                 </div>
-              <div className='text-sm'>
-                {currentTime} / {duration}
+              <div className='flex items-center justify-between text-sm'>
+                <span>{currentTime} / {duration}</span>
+                <button
+                    type='button'
+                    onClick={handleCycleSpeed}
+                    className='ml-2 rounded px-1.5 py-0.5 text-xs font-semibold bg-gray-2 dark:bg-boxdark-2 hover:text-primary'
+                    title='Playback speed'
+                >
+                    {playbackRate}x
+                </button>
               </div>
 
             </div>

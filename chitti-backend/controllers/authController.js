@@ -9,7 +9,10 @@ const Mailer = require("../services/mailer");
 
 
 // Sign JWT Token
-const signToken = (userId) => jwt.sign({ userId }, process.env.TOKEN_KEY);
+const signToken = (userId) =>
+    jwt.sign({ userId }, process.env.TOKEN_KEY, {
+        expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    });
 
 // Register New User
 exports.register = catchAsync(async (req, res, next) => {
@@ -55,7 +58,7 @@ exports.sendOTP = catchAsync(async (req, res, next) => {
         lowerCaseAlphabets: false,
     });
 
-    console.log('Newly generated OTP', new_otp)
+
 
     const otp_expiry_time = Date.now() + 10 * 60 * 1000; // 10 Mins after otp is created
 
@@ -127,11 +130,11 @@ exports.verifyOTP = catchAsync(async (req, res, next) => {
     // 
     const { email, otp } = req.body;
 
-    console.log(otp, 'otp received from client')
+
 
     const user = await User.findOne({
         email,
-       // otp_expiry_time: { $gt: Date.now() },
+        otp_expiry_time: { $gt: Date.now() },
     });
 
     
@@ -197,20 +200,25 @@ exports.login = catchAsync(async (req, res, next) => {
 
     const user = await User.findOne({
         email: email,
-    }).select('+password');
+    }).select('+password +passwordIntegrity');
 
-    if (!user || !user.password) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'No record found for this email',
-        });
-    }
-
-    if (!user || !(await user.correctPassword(password, user.password))) {
+    if (!user || !user.password || !(await user.correctPassword(password, user.password))) {
         return res.status(400).json({
             status: 'error',
             message: 'Email or password is incorrect',
         });
+    }
+
+    if (!user.verifyPasswordIntegrity()) {
+        return res.status(401).json({
+            status: 'error',
+            message: 'Account integrity check failed. Password was modified outside the application.',
+        });
+    }
+
+    if (!user.passwordIntegrity) {
+        user.passwordIntegrity = user.computePasswordIntegrity();
+        await user.save({ validateBeforeSave: false });
     }
 
     if (!user.verified) {
@@ -288,9 +296,9 @@ exports.protect = catchAsync(async (req, res, next) => {
     catch (error) {
         console.log(error);
         console.log('Protect endpoint failed!');
-        res.status(400).json({
+        res.status(401).json({
             status: 'error',
-            message: 'Authentication failed!',
+            message: 'Session expired or invalid token. Please log in again.',
         });
 
     }

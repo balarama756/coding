@@ -4,7 +4,7 @@ import { getUsers, createGroup } from '../utils/api';
 import { addConversation, setActiveConversation } from '../redux/slices/conversation';
 import { clearMessages } from '../redux/slices/message';
 import { useDispatch } from 'react-redux';
-import { getSocket } from '../utils/socket';
+
 
 export default function GroupModal({ onClose }) {
     const dispatch = useDispatch();
@@ -27,8 +27,7 @@ export default function GroupModal({ onClose }) {
             dispatch(addConversation(conv));
             dispatch(setActiveConversation(conv));
             dispatch(clearMessages());
-            const socket = getSocket();
-            if (socket) socket.emit('direct-chat-history', { conversationId: conv._id });
+
             onClose();
         } catch (err) {
             console.error('Error creating group:', err);

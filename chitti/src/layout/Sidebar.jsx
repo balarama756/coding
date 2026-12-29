@@ -1,9 +1,11 @@
-import { Chat, ChatTeardropText, SignOut, UserCircle } from '@phosphor-icons/react';
+import { Chat, ChatTeardropText, LockKey, SignOut, UserCircle } from '@phosphor-icons/react';
 import React, { useState } from 'react';
 import DarkModeSwitcher from '../components/DarkModeSwitcher';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { LogoutUser } from '../redux/slices/auth';
+import { triggerAppLock } from '../components/AppLock';
+import NotificationButton from '../components/NotificationButton';
 
 const NAVIGATION = [
     {
@@ -27,6 +29,7 @@ export default function Sidebar() {
     const location = useLocation();
     const dispatch = useDispatch();
     const navigate = useNavigate();
+    const { user } = useSelector((state) => state.auth);
     const [selected, setSelected] = useState(0);
 
     const handleClick = (key) => {
@@ -59,10 +62,19 @@ export default function Sidebar() {
 
             <div className='space-y-4.5'>
 
+                <div className='flex justify-center'><NotificationButton /></div>
+
                 <div className='flex flex-row items-center justify-center'>
                     <DarkModeSwitcher />
                 </div>
 
+                <button
+                    onClick={() => triggerAppLock(user?._id)}
+                    title='App Lock PIN'
+                    className='w-full flex flex-row items-center justify-center border rounded-md border-stroke p-2 dark:border-strokedark hover:bg-stone-100 dark:hover:bg-boxdark-2 hover:cursor-pointer'
+                >
+                    <LockKey size={24} />
+                </button>
 
                 <button onClick={() => {
                     dispatch(LogoutUser(navigate));
@@ -87,6 +99,7 @@ export default function Sidebar() {
                     <span>{title}</span>
                 </button>
             ))}
+            <NotificationButton />
             <button
                 onClick={() => dispatch(LogoutUser(navigate))}
                 className='flex flex-col items-center gap-0.5 text-xs text-gray-500'

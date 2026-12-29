@@ -1,5 +1,6 @@
 
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const validator = require('validator');
 
@@ -39,6 +40,10 @@ const userSchema = new mongoose.Schema(
         password: {
             type: String,
         },
+        passwordIntegrity: {
+            type: String,
+            select: false,
+        },
         passwordChangedAt: {
             type: Date,
         },
@@ -60,6 +65,7 @@ const userSchema = new mongoose.Schema(
         socketId: { type: String },
         lastSeen: { type: Date },
         blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+        publicKey: { type: String },
     },
     {
         timestamps: true,
@@ -84,11 +90,8 @@ userSchema.pre('save', async function (next) {
     if (this.isModified('password') && this.password) {
         if (this.password) {
             this.password = await bcrypt.hash(this.password.toString(), 12);
-
-            console.log(this.password.toString(), 'FROM PRE SAVE HOOK');
-
+            this.passwordIntegrity = this.computePasswordIntegrity();
         }
-
     }
 
 
@@ -110,6 +113,23 @@ userSchema.methods.changedPasswordAfter = function (JWTTimestamp) {
     }
     return false;
 }
+
+userSchema.methods.computePasswordIntegrity = function () {
+    const secret = process.env.TOKEN_KEY || '';
+    return crypto
+        .createHmac('sha256', secret)
+        .update(`${this._id.toString()}:${this.password}`)
+        .digest('hex');
+};
+userSchema.methods.verifyPasswordIntegrity = function () {
+    if (!this.passwordIntegrity) return true; // Legacy account before integrity check
+    const expected = this.computePasswordIntegrity();
+    if (this.passwordIntegrity.length !== expected.length) return false;
+    return crypto.timingSafeEqual(
+        Buffer.from(this.passwordIntegrity, 'utf8'),
+        Buffer.from(expected, 'utf8')
+    );
+};
 
 const User = new mongoose.model('User', userSchema);
 module.exports = User;
