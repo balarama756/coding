@@ -31,10 +31,12 @@ const newMessageHandler = async (socket, data, io, ack) => {
         if (!conversation.isGroup && type === 'Text') {
             const participants = await require('../Models/User').find({
                 _id: { $in: conversation.participants }
-            }).select('publicKey');
+            }).select('publicKey sessionVersion');
             const sender = participants.find(p => p.id === authenticatedUserId);
             const peer = participants.find(p => p.id !== authenticatedUserId);
-            if (!sender?.publicKey || !peer?.publicKey || data.senderKey !== sender.publicKey ||
+            const keys = await require('../utilities/devices').chatKeys(participants);
+            const stale = keys.length > 2 || data.devices ? JSON.stringify(keys) !== JSON.stringify(data.devices) : false;
+            if (stale || !sender?.publicKey || !peer?.publicKey || data.senderKey !== sender.publicKey ||
                 data.peerKey !== peer.publicKey || typeof content !== 'string' || !content.startsWith('E2EE::')) {
                 if (typeof ack === 'function') ack({ stale: true });
                 return socket.emit('error', { message: 'Chat keys changed. Refresh before sending again.' });

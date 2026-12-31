@@ -14,6 +14,9 @@ export const connectSocket = (token) => {
             reconnectionDelay: 1000,
         });
 
+        socket.on('session-revoked', () => {
+            window.dispatchEvent(new Event('chati-signout'));
+        });
         socket.on('chat-key-changed', () => {
             toast.info('A chat key changed. Refresh before sending another direct message.', { autoClose: false });
         });
@@ -23,7 +26,8 @@ export const connectSocket = (token) => {
         });
 
         socket.on('connect_error', (error) => {
-            console.error('Socket connection error:', error);
+            if (error.message === 'NOT_AUTHORIZED') window.dispatchEvent(new Event('chati-signout'));
+            else console.error('Socket connection error:', error);
         });
 
         socket.on('disconnect', (reason) => {

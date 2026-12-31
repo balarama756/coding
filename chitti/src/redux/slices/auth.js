@@ -33,14 +33,18 @@ const slice = createSlice({
             state.isLoggedIn = false;
         },
         updateUser(state, action) {
+            const current = state.user;
             state.user = action.payload;
+            if (current?.deviceKey && current._id === state.user?._id && !state.user.deviceKey) {
+                state.user = { ...state.user, deviceKey: current.deviceKey };
+            }
         },
     },
 });
 
 export default slice.reducer;
 const { setError, setLoading, loginSuccess, logoutSuccess, updateUser } = slice.actions;
-export { updateUser };
+export { updateUser, loginSuccess };
 
 // ** REGISTER USER
 export function RegisterUser(formData, navigate) {
@@ -152,6 +156,8 @@ export function LogoutUser(navigate) {
         try {
             const userId = getState().auth.user?._id;
             if (userId) sessionStorage.removeItem(`chitti_unlocked_${userId}`);
+            // Clearing local credentials must still work while offline.
+            axios.post('/devices/logout', { id: 'current' }).catch(() => {});
             disconnectSocket();
             setAuthToken(null);
             dispatch({ type: 'conversation/setConversations', payload: [] });

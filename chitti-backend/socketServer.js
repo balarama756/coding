@@ -27,6 +27,9 @@ const registerSocketServer = (server) => {
         console.log('user connected');
         console.log(socket.id);
 
+        socket.join('device:' + socket.user.sid);
+        const expiry = setTimeout(() => socket.disconnect(true), Math.min(2147483647, socket.user.exp * 1000 - Date.now()));
+        socket.once('disconnect', () => clearTimeout(expiry));
         socket.join('account:' + socket.user.userId);
         newConnectionHandler(socket, io);
 

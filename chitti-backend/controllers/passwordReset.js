@@ -57,6 +57,7 @@ exports.resetPassword = catchAsync(async (req, res) => {
         $unset: { resetDigest: 1, resetExpires: 1 },
     });
     if (!result.modifiedCount) return res.status(400).json(invalid);
+    req.app.get('io')?.to('account:' + user.id).emit('session-revoked');
     req.app.get('io')?.in('account:' + user.id).disconnectSockets(true);
     res.json({ message: 'Password updated. Sign in with your new password.' });
 });

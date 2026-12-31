@@ -131,6 +131,19 @@ export const encryptText = async (plainText, aesKey) => {
 
 export const decryptText = async (payload, aesKey) => {
     if (!isEncryptedPayload(payload)) return payload;
+    if (payload.startsWith('E2EE::devices::') && aesKey?.identities) {
+        try {
+            const { sender, copies } = JSON.parse(atob(payload.slice('E2EE::devices::'.length)));
+            for (const identity of aesKey.identities) {
+                const sent = identity.publicKeyJwk === sender;
+                const copy = sent ? copies[0] : copies.find(c => c.target === identity.publicKeyJwk);
+                if (!copy || !/^E2EE::[A-Za-z0-9+/=]+::[A-Za-z0-9+/=]+$/.test(copy.text)) continue;
+                const key = await deriveSharedAesKey(identity.privateKey, sent ? copy.target : sender);
+                return decryptText(copy.text, key);
+            }
+        } catch { /* Try a locally transferred copy below. */ }
+    }
+    if (aesKey?.history && Object.hasOwn(aesKey.history, payload)) return aesKey.history[payload];
     if (!aesKey) return '🔒 Encrypted message';
 
     try {
@@ -167,14 +180,21 @@ export async function localIdentity(id, publicKey) {
     return legacy?.publicKeyJwk === publicKey ? legacy : null;
 }
 
-export async function conversationKeys(id, ownPublic, peerPublic, previous = []) {
+export async function conversationKeys(id, ownPublic, peerPublic, previous = [], ownPrevious = [], deviceKey = null) {
     if (!id || !peerPublic) return { send: null, read: [] };
-    const current = await localIdentity(id, ownPublic);
+    const current = await localIdentity(id, deviceKey || ownPublic);
+    const master = deviceKey ? await localIdentity(id, ownPublic) : null;
     const legacy = await getStoredKeys(id);
+    const archived = await Promise.all(ownPrevious.map(pub => getStoredKeys(slot(id, pub))));
     const read = [];
     let send = null;
-    for (const identity of [current, legacy?.publicKeyJwk !== current?.publicKeyJwk ? legacy : null]) {
-        if (!identity) continue;
+    read.identities = [];
+    if (deviceKey && current?.history) read.history = await openHistory(current);
+    const seen = new Set();
+    for (const identity of [current, master, legacy, ...archived]) {
+        if (!identity || seen.has(identity.publicKeyJwk)) continue;
+        seen.add(identity.publicKeyJwk);
+        read.identities.push(identity);
         for (const pub of new Set([peerPublic, ...previous])) {
             try {
                 const key = await deriveSharedAesKey(identity.privateKey, pub);
@@ -183,5 +203,31 @@ export async function conversationKeys(id, ownPublic, peerPublic, previous = [])
             } catch { /* Ignore malformed historical public keys. */ }
         }
     }
-    return { send, read };
+    return { send, read, current };
+}
+
+// Preserve the existing wire format when there are no extra devices.
+export async function deviceText(plain, key, devices) {
+    const sender = key.current.publicKeyJwk;
+    if (!devices.includes(sender) || devices.length < 2) throw Error('Device unavailable');
+    if (devices.length === 2) return encryptText(plain, key.send);
+    const copies = await Promise.all(devices.filter(target => target !== sender).map(async target => {
+        const shared = await deriveSharedAesKey(key.current.privateKey, target);
+        if (!shared) throw Error('Missing device key');
+        return { target, text: await encryptText(plain, shared) };
+    }));
+    return 'E2EE::devices::' + btoa(JSON.stringify({ sender, copies }));
+}
+
+const cache = new Map();
+async function openHistory(identity) {
+    if (!cache.has(identity.publicKeyJwk)) {
+        cache.set(identity.publicKeyJwk, import('jose').then(async ({compactDecrypt}) => {
+            const {plaintext} = await compactDecrypt(identity.history, identity.privateKey, {
+                keyManagementAlgorithms: ['ECDH-ES'], contentEncryptionAlgorithms: ['A256GCM'],
+            });
+            return JSON.parse(new TextDecoder().decode(plaintext));
+        }).catch(() => ({})));
+    }
+    return cache.get(identity.publicKeyJwk);
 }

@@ -1,6 +1,6 @@
 import Recovery from './pages/auth/Recovery'
 import React, { useEffect } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 
 import Messages from './pages/Messages'
@@ -11,11 +11,17 @@ import Layout from './layout'
 import ProfilePage from './pages/ProfilePage'
 import { setAuthToken, getMe, updatePublicKey } from './utils/api'
 import { connectSocket } from './utils/socket'
-import { updateUser } from './redux/slices/auth'
+import { updateUser, LogoutUser } from './redux/slices/auth'
 import { ensureUserKeyPair } from './utils/e2ee'
 
 export default function App() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const logout = () => dispatch(LogoutUser(navigate));
+    window.addEventListener('chati-signout', logout);
+    return () => window.removeEventListener('chati-signout', logout);
+  }, [dispatch, navigate]);
   const { token, isLoggedIn } = useSelector((state) => state.auth);
 
   useEffect(() => {
@@ -47,7 +53,8 @@ export default function App() {
           }
         })
         .catch((err) => {
-          console.error('Failed to fetch user info:', err);
+          if (err?.httpStatus === 401) window.dispatchEvent(new Event('chati-signout'));
+          else console.error('Failed to fetch user info:', err);
         });
     }
   }, [isLoggedIn, token]);

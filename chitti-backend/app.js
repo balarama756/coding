@@ -32,6 +32,7 @@ app.use(
 
 app.use(cookieParser());
 
+app.use('/devices/approve', express.json({limit: '410kb'}));
 app.use(express.json({limit: '10kb'}));
 
 app.use(bodyParser.json({}));

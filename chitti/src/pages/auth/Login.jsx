@@ -9,6 +9,8 @@ import { yupResolver } from '@hookform/resolvers/yup'
 import { useDispatch, useSelector } from 'react-redux'
 import { LoginUser } from '../../redux/slices/auth'
 
+const ScanDevice = React.lazy(() => import('../../components/ScanDevice'))
+
 // Validation Schema
 const schema = yup.object().shape({
     email: yup.string().email('Please enter a valid email').required('Email is requried'),
@@ -17,6 +19,7 @@ const schema = yup.object().shape({
 
 export default function Login() {
     const navigate = useNavigate();
+    const [scan,setScan] = React.useState(false);
     const dispatch = useDispatch();
 
     const { isLoading } = useSelector((state) => state.auth);
@@ -36,6 +39,7 @@ export default function Login() {
         await dispatch(LoginUser(data, navigate));
     };
 
+    if (scan) return <React.Suspense fallback={<p>Opening camera...</p>}><ScanDevice close={() => setScan(false)} /></React.Suspense>
     return (
         <div className='border border-stroke bg-white shadow-default dark:border-strokedark dark:bg-boxdark h-screen'>
             <div className='flex flex-wrap items-center h-full '>
@@ -128,6 +132,7 @@ export default function Login() {
 
 
 
+                            <button type="button" onClick={()=>setScan(true)} className="w-full rounded-lg border border-primary p-3 text-primary">Scan QR code</button>
                             <div className='mt-6 text-center'>
                                 <p>
                                     Don't have any account? {''}

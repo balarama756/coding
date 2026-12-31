@@ -1,3 +1,4 @@
+import api from '../../utils/axios';
 import { useState, useEffect, useRef } from 'react';
 import { Gif, Microphone, PaperPlaneTilt, Phone, VideoCamera, MagnifyingGlass, PushPin, X, ArrowLeft, LockSimple } from '@phosphor-icons/react';
 import Dropdown from '../../components/Dropdown';
@@ -16,7 +17,7 @@ import { addMessage, setMessages, setTyping, updateMessageSeen, updateMessageRea
 import { updateConversationLastMessage, incrementUnread, setActiveConversation } from '../../redux/slices/conversation';
 import { toast } from 'react-toastify';
 import { displayMessageText, searchLocalMessages } from '../../utils/messageDisplay';
-import { conversationKeys, encryptText, decryptText, isEncryptedPayload } from '../../utils/e2ee';
+import { conversationKeys, deviceText, decryptText, isEncryptedPayload } from '../../utils/e2ee';
 import { playNotificationChime, showBrowserNotification } from '../../utils/notifications';
 
 export default function Inbox() {
@@ -92,7 +93,7 @@ export default function Inbox() {
         const keyPromise = (async () => {
             if (isGroup || !user?._id || !otherParticipant?.publicKey) return null;
             try {
-                return await conversationKeys(user._id, user.publicKey, otherParticipant.publicKey, otherParticipant.previousPublicKeys);
+                return await conversationKeys(user._id, user.publicKey, otherParticipant.publicKey, otherParticipant.previousPublicKeys, user.previousPublicKeys, user.deviceKey);
             } catch (error) {
                 console.error('Unable to initialize message encryption:', error);
                 return null;
@@ -101,7 +102,7 @@ export default function Inbox() {
         keyPromiseRef.current = keyPromise;
         keyPromise.then(key => { if (!cancelled) setSharedKey(key?.send); });
         return () => { cancelled = true; };
-    }, [activeConversation?._id, isGroup, user?._id, user?.publicKey, otherParticipant?.publicKey]);
+    }, [activeConversation?._id, isGroup, user?._id, user?.deviceKey, user?.publicKey, user?.previousPublicKeys, otherParticipant?.publicKey, otherParticipant?.previousPublicKeys]);
 
     const decryptMessageObj = async (msg, key) => {
         if (!msg) return msg;
@@ -210,7 +211,7 @@ export default function Inbox() {
             socket.off('message-deleted');
             socket.off('pin-updated');
         };
-    }, [activeConversation?._id, user?.publicKey, otherParticipant?.publicKey]);
+    }, [activeConversation?._id, user?.deviceKey, user?.publicKey, otherParticipant?.publicKey]);
 
     const handleSendMessage = async (e) => {
         e.preventDefault();
@@ -226,11 +227,22 @@ export default function Inbox() {
             toast.error('Message not sent. Both users need chat keys. Open Profile > Chat recovery to link this browser.');
             return;
         }
-        const payloadContent = isGroup ? plain : await encryptText(plain, key.send);
+        let payloadContent = plain, devices;
+        if (!isGroup) {
+            try {
+                const { data } = await api.get('/devices/keys/' + conversationId);
+                devices = data.keys;
+                payloadContent = await deviceText(plain, key, devices);
+            } catch {
+                toast.error('Cannot verify linked devices. Refresh and try again.');
+                return;
+            }
+        }
         if (activeIdRef.current !== conversationId) return;
 
         socket.timeout(15000).emit('new-message', {
             senderKey: user?.publicKey,
+            devices,
             peerKey: otherParticipant?.publicKey,
             conversationId: activeConversation._id,
             message: {

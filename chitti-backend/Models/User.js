@@ -74,6 +74,8 @@ const userSchema = new mongoose.Schema(
         blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
         publicKey: { type: String },
         previousPublicKeys: { type: [String], default: undefined },
+        rotationDigest: { type: String, select: false },
+        rotationExpires: { type: Date, select: false },
         keyBackup: { type: String, select: false },
     },
     {

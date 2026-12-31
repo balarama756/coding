@@ -29,3 +29,13 @@ export async function unlockBackup(id, { backup, publicKey }, code) {
         return { privateKey, publicKeyJwk: publicKey };
     } finally { raw.fill(0); }
 }
+
+export async function answerRotation(id, privateKey, challenge) {
+    const peer = await crypto.subtle.importKey('jwk', challenge.publicKey, curve, false, []);
+    const key = await crypto.subtle.deriveKey({ name: 'ECDH', public: peer }, privateKey,
+        { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const bytes = await crypto.subtle.decrypt({
+        name: 'AES-GCM', iv: decode(challenge.iv), additionalData: utf8('chati-rotate-v1:' + id),
+    }, key, decode(challenge.ciphertext));
+    return new TextDecoder().decode(bytes);
+}

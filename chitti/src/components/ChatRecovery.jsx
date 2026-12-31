@@ -2,7 +2,7 @@
 import { useSelector } from 'react-redux'
 import api from '../utils/axios'
 import { localIdentity, saveStoredKeys, slot } from '../utils/e2ee'
-import { prepareBackup, unlockBackup } from '../utils/keyBackup'
+import { answerRotation, prepareBackup, unlockBackup } from '../utils/keyBackup'
 
 const button = 'rounded-lg bg-primary px-5 py-3 font-medium text-white disabled:opacity-50'
 const field = 'mt-2 block w-full rounded-lg border border-stroke bg-transparent p-3 dark:border-strokedark'
@@ -22,6 +22,16 @@ export default function ChatRecovery() {
     }
   }
 
+  async function generate() {
+    setBusy(true)
+    setError('')
+    try {
+      setDraft(await prepareBackup(id))
+      setCopied(false)
+    } catch { setError('Unable to generate a new code. Try again.') }
+    finally { setBusy(false) }
+  }
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -36,28 +46,32 @@ export default function ChatRecovery() {
   async function submit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    if (!state.backup && !draft) return generate()
     setError('')
     setBusy(true)
     try {
-      if (!state.backup && !draft) {
-        setDraft(await prepareBackup(id))
-        return
-      }
       const code = form.get('code').trim()
       if (draft && draft.code !== code) return setError('Enter the exact code you saved.')
       const source = draft || state
       const identity = await unlockBackup(id, source, code)
       await saveStoredKeys(slot(id, source.publicKey), identity)
       if (draft) {
-        await api.post('/user/key-backup', {
-          publicKey: draft.publicKey, previous: state.publicKey,
-          backup: draft.backup, password: form.get('password'),
-        })
+        const update = { publicKey: draft.publicKey, previous: state.publicKey, backup: draft.backup }
+        const password = form.get('password')
+        if (state.backup) {
+          const current = await localIdentity(id, state.publicKey)
+          if (!current) return setError('Use a browser that still has your current chat key.')
+          const { data } = await api.post('/user/key-backup/challenge', update)
+          const proof = await answerRotation(id, current.privateKey, data)
+          await api.put('/user/key-backup', { ...update, password, proof })
+        } else {
+          await api.post('/user/key-backup', { ...update, password })
+        }
       }
       window.location.assign('/dashboard')
     } catch (err) {
-      setError(err.response?.data?.message || (err.status || err.message?.startsWith('Check your') ? err.message :
-        'Could not link this device. Check the recovery code, connection and browser storage.'))
+      setError(err instanceof Error ? 'Check the code and browser storage, then try again.' :
+        err?.message || 'Could not confirm the update. Reload to check your backup before retrying.')
     } finally { setBusy(false) }
   }
 
@@ -65,10 +79,16 @@ export default function ChatRecovery() {
     <h2 className="text-xl font-semibold text-black dark:text-white">Chat recovery</h2>
     {error && <p role="alert" className="text-red">{error}</p>}
     {!state ? <p>Checking this browser…</p> : !state.publicKey ? <p>Reload after your chat key is registered.</p> :
-      state.backup && state.linked ? <p>This browser is linked. On another device, sign in and enter your saved recovery code under Profile → Chat recovery. Keep the code private.</p> :
+      state.backup && state.linked && !draft ? <>
+        <p>This browser is linked. To link your phone, sign in there and enter your saved code under Profile &gt; Chat recovery.</p>
+        <p>Lost your code? Generate a replacement here. Nothing changes until you confirm with your password and activate the new key.</p>
+        <button type="button" className={button} disabled={busy} onClick={generate}>Generate new recovery code</button>
+      </> :
       <form onSubmit={submit} className="space-y-5">
-        {!state.backup && <>
-          <p>Set up an encrypted backup for future direct messages. This replaces your current chat key. Other browsers will need the recovery code.</p>
+        {(!state.backup || draft) && <>
+          {state.backup ?
+            <p>Activating replaces the backup and chat key. The previous code will no longer link devices. Enter this new code on each other device for future messages.</p> :
+            <p>Set up an encrypted backup for future direct messages. This replaces your current chat key. Other browsers will need the recovery code.</p>}
           <p>Older messages still need the original browser. Keep its site data. A password reset cannot restore your chat key.</p>
           {!state.linked && <p className="font-semibold">This browser lacks the original key. Use the original browser for setup if available.</p>}
           {draft && <>
@@ -78,15 +98,7 @@ export default function ChatRecovery() {
               <button type="button" className={button} onClick={copyCode} aria-live="polite">
                 {copied ? 'Copied' : 'Copy code'}
               </button>
-              <button type="button" className="px-2 py-3 text-primary" disabled={busy} onClick={async () => {
-                setBusy(true)
-                try {
-                  setDraft(await prepareBackup(id))
-                  setCopied(false)
-                  setError('')
-                } catch { setError('Unable to generate a new code. Try again.') }
-                finally { setBusy(false) }
-              }}>Generate new code</button>
+              <button type="button" className="px-2 py-3 text-primary" disabled={busy} onClick={generate}>Generate new code</button>
             </div>
             <label className="block">Current account password
               <input className={field} name="password" type="password" autoComplete="current-password" required />
@@ -97,6 +109,8 @@ export default function ChatRecovery() {
           <input className={field} key={draft?.publicKey || "restore"} name="code" type="password" autoCapitalize="none" spellCheck={false} autoComplete="off" required />
         </label>}
         <button className={button} disabled={busy}>{busy ? 'Please wait…' : draft ? 'Activate new chat key' : state.backup ? 'Link this browser' : 'Generate recovery code'}</button>
+        {draft && <button type="button" className="ml-3 px-3 py-3 text-primary" disabled={busy}
+          onClick={() => { setDraft(null); setError(''); setCopied(false) }}>Cancel</button>}
       </form>}
   </section>
 }

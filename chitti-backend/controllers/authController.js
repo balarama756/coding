@@ -8,11 +8,7 @@ const Mailer = require("../services/mailer");
 
 
 
-// Sign JWT Token
-const signToken = (user) =>
-    jwt.sign({ userId: user._id, version: user.sessionVersion }, process.env.TOKEN_KEY, {
-        expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-    });
+const { issue, lookup, label } = require('../utilities/devices');
 
 // Register New User
 exports.register = catchAsync(async (req, res, next) => {
@@ -162,7 +158,7 @@ exports.verifyOTP = catchAsync(async (req, res, next) => {
     }, { $set: { verified: true }, $unset: { otp: 1, otp_expiry_time: 1 } });
     if (!confirmed) return res.status(400).json({ status: 'error', message: 'Invalid or expired code' });
 
-    const token = signToken(user);
+    const token = await issue(user, label(req.get('user-agent')));
 
     res.status(200).json({
         status: 'success',
@@ -220,7 +216,7 @@ exports.login = catchAsync(async (req, res, next) => {
         });
     }
 
-    const token = signToken(user);
+    const token = await issue(user, label(req.get('user-agent')));
 
     res.status(200).json({
         status: 'success',
@@ -280,6 +276,8 @@ exports.protect = catchAsync(async (req, res, next) => {
         }
 
         // GRANT ACESS TO PROTECTED ROUTE 
+        req.device = await lookup(this_user, decoded);
+        if (!req.device) return res.status(401).json({message:'Session ended. Sign in again.'});
         req.user = this_user;
         next();
     }

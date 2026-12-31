@@ -13,6 +13,10 @@ test('recovery requires the emailed token, consumes it once and revokes old sess
     const messages = [];
     require('../services/mailer');
     require.cache[require.resolve('../services/mailer')].exports = async msg => messages.push(msg);
+    const { Device } = require('../utilities/devices');
+    let session;
+    Device.create = async value => { session = value; };
+    Device.findOne = async filter => filter._id === session._id ? session : null;
     const app = require('../app');
     const server = app.listen(0, '127.0.0.1');
     t.after(() => server.close());

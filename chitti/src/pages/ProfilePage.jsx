@@ -1,3 +1,4 @@
+import LinkedDevices from '../components/LinkedDevices'
 import ChatRecovery from '../components/ChatRecovery'
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -29,7 +30,9 @@ export default function ProfilePage() {
 
         </Link>
         <button className={openTab === 3 ? activeClasses : inactiveClasses} onClick={() => setOpenTab(3)}>Chat recovery</button>
+        <button className={openTab === 4 ? activeClasses : inactiveClasses} onClick={() => setOpenTab(4)}>Linked devices</button>
       </div>
+      {openTab === 4 && <LinkedDevices manual={() => setOpenTab(3)} />}
       {openTab === 3 && <ChatRecovery />}
 
       {/* Content for tabs */}

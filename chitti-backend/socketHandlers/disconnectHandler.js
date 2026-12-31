@@ -4,6 +4,11 @@ const disconnectHandler = async (socket) => {
     // Log the disconnection
     console.log(`User disconnected: ${socket.id}`);
 
+    const remaining = socket.nsp.adapter.rooms.get('account:' + socket.user.userId);
+    if (remaining?.size) {
+        await User.updateOne({ socketId: socket.id }, { $set: { socketId: remaining.values().next().value } });
+        return;
+    }
     // Update user document: Set socketId to undefined and status to offline
     const user = await User.findOneAndUpdate(
         { socketId: socket.id },

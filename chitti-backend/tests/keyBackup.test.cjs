@@ -43,6 +43,7 @@ test('registration and backup creation cannot overwrite a registered backup', as
 test('stale direct texts are rejected and current messages fan out to both account rooms', async () => {
     const Message = require('../Models/Message');
     const send = require('../socketHandlers/newMessageHandler');
+    require('../utilities/devices').Device.find = async () => [];
     const rooms = [];
     Conversation.findById = async () => ({ participants:['a','b'], messages:[], save:async()=>{} });
     User.find = () => ({select:async()=>[{id:'a',publicKey:'first'},{id:'b',publicKey:'second'}]});
@@ -60,4 +61,59 @@ test('stale direct texts are rejected and current messages fan out to both accou
     await send(socket,data,io,result=>{response=result});
     assert.equal(response.sent,true);
     assert.deepEqual(rooms,['account:a','account:b']);
+});
+
+test('replacement requires the linked key and password, consumes proof once and links a second browser', async () => {
+    const { prepareBackup, unlockBackup, answerRotation } = await import('../../chitti/src/utils/keyBackup.js');
+    const user = new User({ password: 'stored' });
+    const original = await prepareBackup(user.id);
+    const next = await prepareBackup(user.id);
+    const laptop = await unlockBackup(user.id, original, original.code);
+    user.publicKey = original.publicKey;
+    user.keyBackup = original.backup;
+    user.verifyPasswordIntegrity = () => true;
+    user.correctPassword = async p => p === 'correct';
+    User.findById = () => ({ select: async () => user });
+    User.updateOne = async (filter, change) => {
+        if (filter.publicKey !== user.publicKey || !user.keyBackup) return { modifiedCount: 0 };
+        if (change.$addToSet) {
+            if (filter.rotationDigest !== user.rotationDigest ||
+                !(user.rotationExpires > filter.rotationExpires.$gt)) return { modifiedCount: 0 };
+            assert.equal(change.$addToSet.previousPublicKeys, original.publicKey);
+            for (const key of Object.keys(change.$unset)) user[key] = undefined;
+        }
+        Object.assign(user, change.$set);
+        return { modifiedCount: 1 };
+    };
+    Conversation.distinct = async () => [];
+    const body = { previous: original.publicKey, publicKey: next.publicKey, backup: next.backup };
+    const run = handler => new Promise((resolve, reject) => {
+        handler({ user, body, app: { get: () => null } }, {
+            set() { return this; },
+            status(code) { this.code = code; return this; },
+            json(data) { resolve({ code: this.code || 200, data }); }
+        }, reject);
+    });
+    const challenge = (await run(controller.rotationChallenge)).data;
+    const other = await unlockBackup(user.id, next, next.code);
+    await assert.rejects(answerRotation(user.id, other.privateKey, challenge));
+    body.proof = await answerRotation(user.id, laptop.privateKey, challenge);
+    body.password = 'wrong';
+    assert.equal((await run(controller.replaceKeyBackup)).code, 403);
+    body.password = 'correct';
+    body.backup = original.backup;
+    assert.equal((await run(controller.replaceKeyBackup)).code, 409);
+    body.backup = next.backup;
+    user.rotationExpires = new Date(0);
+    assert.equal((await run(controller.replaceKeyBackup)).code, 409);
+    assert.equal(user.keyBackup, original.backup);
+    body.proof = await answerRotation(user.id, laptop.privateKey, (await run(controller.rotationChallenge)).data);
+    assert.equal((await run(controller.replaceKeyBackup)).code, 200);
+    assert.equal(user.rotationDigest, undefined);
+    assert.equal((await run(controller.replaceKeyBackup)).code, 409);
+    const uploaded = { publicKey: user.publicKey, backup: user.keyBackup };
+    await assert.rejects(unlockBackup(user.id, uploaded, original.code));
+    const phone = await unlockBackup(user.id, uploaded, next.code);
+    assert.equal(phone.publicKeyJwk, next.publicKey);
+    assert.equal(phone.privateKey.extractable, false);
 });
