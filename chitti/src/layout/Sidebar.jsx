@@ -40,7 +40,7 @@ export default function Sidebar() {
     return (
         <>
         {/* Desktop sidebar */}
-        <div className='hidden sm:flex flex-col border-r border-stroke p-2 dark:border-strokedark'>
+        <div className='hidden sm:flex shrink-0 overflow-y-auto flex-col border-r border-stroke p-2 dark:border-strokedark'>
 
 
             <div className='flex flex-col items-center space-y-5'>
@@ -86,7 +86,7 @@ export default function Sidebar() {
         </div>
 
         {/* Mobile bottom nav */}
-        <div className='sm:hidden fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around border-t border-stroke bg-white dark:bg-boxdark dark:border-strokedark px-4 py-2'>
+        <div className='mobile-nav sm:hidden order-last shrink-0 z-50 flex items-center justify-around border-t border-stroke bg-white dark:bg-boxdark dark:border-strokedark px-4 py-2'>
             {NAVIGATION.map(({ icon, key, title, path }) => (
                 <button
                     key={key}

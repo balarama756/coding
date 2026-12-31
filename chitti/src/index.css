@@ -55,3 +55,64 @@
 .tidot:nth-child(3) {
   animation-delay: 400ms;
 }
+/* Keep navigation in flow so content ends above it, including with the iOS keyboard open. */
+.dashboard-frame {
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.mobile-nav { padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
+.profile-scroll {
+  scroll-padding-block: 1rem 3rem;
+  padding-bottom: calc(3rem + env(safe-area-inset-bottom));
+}
+.profile-scroll input { font-size: max(16px, 1rem); }
+.chat-inbox { container-type: inline-size; }
+.composer { padding: .75rem 1rem; }
+.composer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 44px;
+  align-items: center;
+  gap: .5rem;
+}
+.composer-grid input, .composer-send { height: 44px; }
+.composer-tools > button, .composer-tools > div > button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.composer-popup {
+  position: absolute;
+  z-index: 40;
+  bottom: 100%;
+  right: .5rem;
+  max-width: calc(100% - 1rem);
+  max-height: min(50dvh, 100cqh);
+  overflow: auto;
+  background: white;
+}
+.composer-popup:not(.w-54) { width: min(350px, calc(100% - 1rem)); }
+.dark .composer-popup { background: #24303f; }
+@container (max-width: 490px) {
+  .composer { padding: .5rem .75rem; }
+  .composer-grid { grid-template-columns: minmax(0, 1fr) 44px; gap: .25rem; }
+  .composer-grid input { grid-column: 1 / -1; }
+  .composer-popup { left: .5rem; right: auto; }
+}
+@container (max-width: 590px) {
+  .chat-header { padding: .5rem; gap: .25rem; }
+  .chat-avatar { width: 36px; height: 36px; margin-right: .5rem; }
+  .chat-actions { gap: .5rem; }
+  .chat-header [title^="End-to-End"] { font-size: 0; gap: 0; padding: .25rem; }
+}
+@container (max-width: 380px) {
+  .chat-avatar { display: none; }
+  .chat-actions { gap: .375rem; }
+}
+@media (max-height: 480px) {
+  .chat-header { padding-block: .25rem; }
+  .composer { padding-block: .25rem; }
+  .mobile-nav { padding-top: .25rem; padding-bottom: calc(.25rem + env(safe-area-inset-bottom)); }
+  .mobile-nav button > span { display: none; }
+}

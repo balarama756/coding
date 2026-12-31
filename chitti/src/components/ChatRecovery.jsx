@@ -11,6 +11,17 @@ export default function ChatRecovery() {
   const id = useSelector(state => state.auth.user?._id)
   const [state, setState] = useState(null)
   const [draft, setDraft] = useState(null)
+  const [copied, setCopied] = useState(false)
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(draft.code)
+      setCopied(true)
+      setError('')
+    } catch {
+      setError('Select the code below and copy it manually.')
+    }
+  }
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -63,13 +74,27 @@ export default function ChatRecovery() {
           {draft && <>
             <p>Save this code in a password manager. It appears only once. Anyone with the code and your backup can read your encrypted texts.</p>
             <code className="block select-all break-all rounded-lg bg-gray-2 p-4 dark:bg-boxdark-2">{draft.code}</code>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className={button} onClick={copyCode} aria-live="polite">
+                {copied ? 'Copied' : 'Copy code'}
+              </button>
+              <button type="button" className="px-2 py-3 text-primary" disabled={busy} onClick={async () => {
+                setBusy(true)
+                try {
+                  setDraft(await prepareBackup(id))
+                  setCopied(false)
+                  setError('')
+                } catch { setError('Unable to generate a new code. Try again.') }
+                finally { setBusy(false) }
+              }}>Generate new code</button>
+            </div>
             <label className="block">Current account password
               <input className={field} name="password" type="password" autoComplete="current-password" required />
             </label>
           </>}
         </>}
         {(draft || state.backup) && <label className="block">{draft ? 'Confirm your saved code' : 'Enter your recovery code from the original device'}
-          <input className={field} name="code" type="password" autoComplete="off" required />
+          <input className={field} key={draft?.publicKey || "restore"} name="code" type="password" autoCapitalize="none" spellCheck={false} autoComplete="off" required />
         </label>}
         <button className={button} disabled={busy}>{busy ? 'Please wait…' : draft ? 'Activate new chat key' : state.backup ? 'Link this browser' : 'Generate recovery code'}</button>
       </form>}

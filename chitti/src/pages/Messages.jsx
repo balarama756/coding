@@ -11,13 +11,13 @@ export default function Messages() {
 
   return (
     <>
-      <div className='flex w-full h-full overflow-hidden'>
+      <div className='flex min-h-0 min-w-0 flex-1 overflow-hidden'>
         {/* On mobile: show ChatList only when no active conversation, Inbox only when active */}
-        <div className={`${activeConversation ? 'hidden sm:flex' : 'flex'} w-full sm:w-80 xl:w-96 flex-shrink-0 h-full`}>
+        <div className={`${activeConversation ? 'hidden lg:flex' : 'flex'} w-full lg:w-80 xl:w-96 flex-shrink-0 h-full`}>
           <ChatList />
         </div>
 
-        <div className={`${activeConversation ? 'flex' : 'hidden sm:flex'} flex-1 min-w-0 h-full bg-white dark:bg-boxdark relative`}>
+        <div className={`${activeConversation ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 h-full bg-white dark:bg-boxdark relative`}>
           <MessageInbox />
         </div>
       </div>

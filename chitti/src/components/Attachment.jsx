@@ -49,8 +49,8 @@ export default function Attachment() {
     })
 
     return (
-        <div className='relative flex'>
-            <button className='text-[#98A6AD] hover:text-body'
+        <div className='flex'>
+            <button type='button' aria-label='Attach file' className='text-[#98A6AD] hover:text-body'
                 ref={trigger}
                 onClick={(e) => {
                     e.preventDefault();
@@ -63,16 +63,16 @@ export default function Attachment() {
             <div ref={dropdown}
                 onFocus={() => setDropdownOpen(true)}
                 onBlur={() => setDropdownOpen(false)}
-                className={`absolute right-0 -top-24 z-40 w-54 space-y-1 rounded-sm border border-stroke bg-white
+                className={`composer-popup w-54 space-y-1 rounded-sm border border-stroke bg-white
                p-1.5 shadow-default dark:border-strokedark dark:bg-boxdark ${dropdownOpen === true ? 'block' : 'hidden'}`}>
 
-                <button onClick={() => {
+                <button type='button' onClick={() => {
                     dispatch(ToggleMediaModal(true));
                 }} className='flex w-full items-center gap-2 rounded-sm px-4 py-1.5 text-left text-sm hover:bg-gray dark:hover:bg-meta-4'>
                     <Image size={20} />
                     Images & Videos
                 </button>
-                <button onClick={() => {
+                <button type='button' onClick={() => {
                     dispatch(ToggleDocumentModal(true));
                 }} className='flex w-full items-center gap-2 rounded-sm px-4 py-1.5 text-left text-sm hover:bg-gray dark:hover:bg-meta-4'>
                     <File size={20} />

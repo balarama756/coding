@@ -36,15 +36,15 @@ export default function EmojiPicker({ onSelect }) {
     }
     return (
 
-        <div className='relative flex'>
-            <button ref={buttonRef}
+        <div className='flex'>
+            <button type='button' aria-label='Emoji' ref={buttonRef}
                 className='text-[#98A6AD] hover:text-body' onClick={handleTrigger}>
                 <Smiley size={20} className='text-body' />
             </button>
 
             {pickerOpen && (
-                <div ref={pickerRef} className='absolute z-40 -top-115 right-0'>
-                    <Picker theme={colorMode} data={data} onEmojiSelect={(emoji) => {
+                <div ref={pickerRef} className='composer-popup'>
+                    <Picker dynamicWidth theme={colorMode} data={data} onEmojiSelect={(emoji) => {
                         if (onSelect) onSelect(emoji.native);
                     }} />
                 </div>
