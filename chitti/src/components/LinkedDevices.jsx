@@ -1,3 +1,4 @@
+import { qrLink } from '../utils/qrLink'
 ﻿import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { QRCodeSVG } from 'qrcode.react'
@@ -69,7 +70,7 @@ export default function LinkedDevices({ manual }) {
     {notice && <p role="status">{notice}</p>}
     {user.deviceKey && <p>This device is linked by QR. Use your original browser to approve another device.</p>}
     {!user.deviceKey && (!ticket ? <>
-      <p>Open Chati on your other device and choose Scan QR code on the sign-in page.</p>
+      <p>Scan with your phone camera and open the Chati link, or choose Scan QR code on the Chati sign-in page.</p>
       <button className={primary} disabled={busy} onClick={() => run(start)}>Link a device</button>
     </> : <div className="space-y-4 rounded-lg border border-stroke p-4">
       {request ? <>
@@ -79,7 +80,7 @@ export default function LinkedDevices({ manual }) {
           Transfer up to 100 recent readable direct texts, subject to size limits.</label>
         <button className={primary} disabled={busy} onClick={() => run(approve)}>Numbers match · Approve</button>
       </> : <>
-        <QRCodeSVG className="h-auto max-w-full" size={224} marginSize={4} value={'chati:link:v1:' + ticket} />
+        <QRCodeSVG className="h-auto max-w-full" size={256} marginSize={4} value={qrLink(window.location.origin, ticket)} />
         <p>Expires in 60 seconds. Keep this code private.</p>
       </>}
       <button disabled={busy} className="ml-3 text-primary" onClick={() => run(async () => {

@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {once}=require('node:events');
+const {randomBytes}=require('node:crypto');
+const app=require('../app');
+const {Device,issue,random}=require('../utilities/devices');
+const User=require('../Models/User');
+const Conversation=require('../Models/Conversation');
+const Message=require('../Models/Message');
+const {Chunk,PART,commitUpload}=require('../Models/AttachmentChunk');
+const send=require('../socketHandlers/newMessageHandler');
+
+test('attachment HTTP chunks, socket delivery, membership and authenticated download',async t=>{
+    process.env.TOKEN_KEY=random();
+    const {sealFile,openFile}=await import('../../chitti/src/utils/filePayload.js');
+    const user=new User({verified:true});
+    const chat=new Conversation({isGroup:true,participants:[user._id]});
+    const upload=randomBytes(16).toString('hex');
+    const parts=[];
+    let member=true, message;
+    Device.create=async()=>{};
+    Device.findOne=async()=>({id:'test'});
+    User.findById=async()=>user;
+    const token=await issue(user,'Example');
+    Conversation.exists=async filter=>member && filter.chat===undefined && filter.participants.equals(user._id);
+    Conversation.findOne=filter=>({select:async()=>member && filter.messages===message.id ? chat : null});
+    Conversation.findById=async()=>chat;
+    chat.save=async()=>{};
+    Message.create=async fields=>message=new Message(fields);
+    Message.findById=()=>({populate:async()=>message});
+    Message.findOne=()=>({select:async()=>message});
+    Chunk.create=async fields=>{ parts.push(fields); parts.sort((a,b)=>a.index-b.index); };
+    Chunk.deleteMany=async filter=>{for (let i=parts.length-1;i>=0;i--) if(parts[i].upload===filter.upload) parts.splice(i,1);};
+    Chunk.find=filter=>({
+        sort:async()=>parts.filter(p=>p.upload===filter.upload && String(p.owner)===String(filter.owner) && p.chat===filter.chat && p.expires),
+        select:()=>({sort:()=>({cursor:()=>{
+            const available=parts.filter(p=>!p.expires && p.upload===filter.upload);
+            return {next:async()=>available.shift(),close:async()=>{}};
+        }})})
+    });
+    Chunk.updateMany=async()=>{for(const p of parts)delete p.expires;return {modifiedCount:parts.length}};
+    const server=app.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    t.after(()=>server.close());
+    const base='http://127.0.0.1:'+server.address().port+'/attachments/';
+    const headers={Authorization:'Bearer '+token};
+    const source=new File([randomBytes(PART+500)],'example.pdf',{type:'application/pdf'});
+    const {bytes,meta}=await sealFile(source,'Document');
+    const put=(i)=>fetch(base+chat.id+'/'+upload+'/'+i,{method:'PUT',headers:{...headers,'Content-Type':'application/octet-stream'},body:bytes.slice(PART*i,PART*(i+1))});
+    member=false;
+    assert.equal((await put(1)).status,403);
+    member=true;
+    assert.equal((await put(1)).status,201);
+    assert.equal(await commitUpload(upload,user.id,chat.id,'Document'),false);
+    assert.equal((await put(0)).status,201);
+    assert.equal(await commitUpload(upload,'other',chat.id,'Document'),false);
+    let ack;
+    const socket={user:{userId:user.id},emit:()=>{}};
+    const io={to:()=>({emit:()=>{}})};
+    await send(socket,{conversationId:chat.id,message:{upload,type:'Document',content:'caption'}},io,result=>ack=result);
+    assert.equal(ack.sent,true);
+    assert.equal(message.upload,upload);
+    const url=base+message.id;
+    assert.equal((await fetch(url)).status,401);
+    member=false;
+    assert.equal((await fetch(url,{headers})).status,403);
+    member=true;
+    const response=await fetch(url,{headers});
+    assert.equal(response.status,200);
+    const result=await openFile(await response.arrayBuffer(),meta);
+    assert.equal(Buffer.compare(Buffer.from(await source.arrayBuffer()),Buffer.from(await result.arrayBuffer())),0);
+    await send(socket,{conversationId:chat.id,message:{type:'Giphy',content:'gif'}},io,result=>ack=result);
+    assert.equal(ack.sent,true);
+    assert.equal(message.type,'Giphy');
+    const failed=randomBytes(16).toString('hex');
+    parts.splice(0,parts.length);
+    await Chunk.create({index:0,length:64,owner:user.id,chat:chat.id,upload:failed,expires:new Date()});
+    Message.create=async()=>{throw Error('write failed')};
+    await send(socket,{conversationId:chat.id,message:{type:'Media',upload:failed,content:'test'}},io,result=>ack=result);
+    assert.ok(ack.error);
+    assert.equal(parts.length,0);
+});
+

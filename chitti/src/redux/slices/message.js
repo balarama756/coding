@@ -45,6 +45,7 @@ const messageSlice = createSlice({
             if (!msg) return;
             if (deleteForEveryone) {
                 msg.content = '';
+                msg.file = null;
                 msg.media = [];
                 msg.audioUrl = null;
                 msg.giphyUrl = null;

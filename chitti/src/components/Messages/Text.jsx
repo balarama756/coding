@@ -1,3 +1,4 @@
+import AttachmentView from '../AttachmentView';
 import { useState } from 'react';
 import MessageContent from '../MessageContent';
 import { displayMessageText } from '../../utils/messageDisplay';
@@ -22,6 +23,8 @@ export default function Text({
     author,
     timestamp,
     content,
+    file,
+    type,
     seenBy = [],
     reactions = [],
     replyTo = null,
@@ -86,16 +89,18 @@ export default function Text({
             <div className={`relative flex items-end gap-1 mb-4 ${!incoming ? 'flex-row-reverse' : 'flex-row'}`}>
 
                 {/* Message bubble */}
-                <div className='relative'>
+                <div className='relative min-w-0 max-w-full'>
                     {incoming && <p className='mb-2.5 text-sm font-medium'>{author}</p>}
 
                     {incoming ? (
                         <div className='rounded-2xl rounded-tl-none bg-gray px-5 py-3 dark:bg-boxdark-2 space-y-2'>
-                            <p className='whitespace-pre-wrap break-words'><MessageContent content={content} /></p>
+                            {file && <AttachmentView file={file} id={messageId} type={type} />}
+                            {content && <p className='whitespace-pre-wrap break-words'><MessageContent content={content} /></p>}
                         </div>
                     ) : (
                         <div className='rounded-2xl rounded-br-none bg-primary px-5 py-3 space-y-2'>
-                            <p className='text-white whitespace-pre-wrap break-words'><MessageContent content={content} /></p>
+                            {file && <AttachmentView file={file} id={messageId} type={type} />}
+                            {content && <p className='text-white whitespace-pre-wrap break-words'><MessageContent content={content} /></p>}
                         </div>
                     )}
 

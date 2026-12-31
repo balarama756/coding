@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux';
 import { ToggleAudioModal } from '../redux/slices/app';
-import { getSocket } from '../utils/socket';
+import { sendAttachment } from '../utils/sendAttachment';
+import { toast } from 'react-toastify';
 import { AudioRecorder, useAudioRecorder } from 'react-audio-voice-recorder';
 
 export default function VoiceRecorder() {
@@ -50,31 +51,16 @@ export default function VoiceRecorder() {
         targetContainer.insertBefore(audioEl, targetContainer.firstChild);
     }
 
-    const handleSendAudio = () => {
-        if (!audioBlob || !activeConversation || !user) return;
-        const socket = getSocket();
-        
-        // In a real app we'd upload the blob to cloud storage (e.g. AWS S3 / Cloudinary) and get a URL first
-        // For now, we simulate sending by converting to base64 or emitting directly (server must handle binary)
-        if (socket) {
-            const reader = new FileReader();
-            reader.readAsDataURL(audioBlob);
-            reader.onloadend = () => {
-                const base64data = reader.result;
-                socket.emit('new-message', {
-                    conversationId: activeConversation._id,
-                    message: {
-                        author: user?._id,
-                        content: 'Audio Message',
-                        audioUrl: base64data,
-                        type: 'Audio',
-                    }
-                });
-            }
-        }
-        
-        dispatch(ToggleAudioModal(false));
-        setAudioBlob(null);
+    const [busy,setBusy] = useState(false);
+    const handleSendAudio = async () => {
+        if (!audioBlob || busy) return;
+        setBusy(true);
+        try {
+            await sendAttachment(activeConversation,user,'Audio',audioBlob);
+            dispatch(ToggleAudioModal(false));
+            setAudioBlob(null);
+        } catch (err) { toast.error(err.message || 'Unable to send recording'); }
+        finally { setBusy(false); }
     }
 
     return (
@@ -96,7 +82,7 @@ export default function VoiceRecorder() {
                     />
 
                     <div className='flex flex-row items-center space-x-4 w-full mt-8'>
-                        <button onClick={handleSendAudio} className='w-full bg-primary rounded-lg p-2 text-white hover:bg-opacity-90'>Send</button>
+                        <button disabled={busy || !audioBlob} onClick={handleSendAudio} className='w-full bg-primary rounded-lg p-2 text-white hover:bg-opacity-90'>Send</button>
                         <button onClick={() => {
                             dispatch(ToggleAudioModal(false));
                         }} className='w-full border bg-transparent border-red rounded-lg p-2 text-red'>Cancel</button>

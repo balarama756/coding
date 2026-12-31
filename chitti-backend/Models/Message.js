@@ -23,6 +23,7 @@ const reactionSchema = new Schema({
 }, { _id: false });
 
 const messageSchema = new Schema({
+    upload: String,
     author: {
         type: Schema.Types.ObjectId,
         ref: 'User',

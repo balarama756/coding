@@ -1,3 +1,5 @@
+import { readTicket } from '../../utils/qrLink'
+import { LogoutUser } from '../../redux/slices/auth'
 import React from 'react'
 import Logo from '../../components/Logo'
 import { Link, useNavigate } from 'react-router-dom'
@@ -19,10 +21,14 @@ const schema = yup.object().shape({
 
 export default function Login() {
     const navigate = useNavigate();
+    const [ticket,setTicket] = React.useState(() => readTicket(window.location.href,window.location.origin));
     const [scan,setScan] = React.useState(false);
+    React.useEffect(() => {
+        if (ticket) window.history.replaceState(window.history.state, '', '/auth/login');
+    }, [ticket]);
     const dispatch = useDispatch();
 
-    const { isLoading } = useSelector((state) => state.auth);
+    const { isLoading, isLoggedIn } = useSelector((state) => state.auth);
 
     const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
         resolver: yupResolver(schema),
@@ -39,7 +45,17 @@ export default function Login() {
         await dispatch(LoginUser(data, navigate));
     };
 
-    if (scan) return <React.Suspense fallback={<p>Opening camera...</p>}><ScanDevice close={() => setScan(false)} /></React.Suspense>
+    if (ticket && !scan) return <main className="mx-auto max-w-md space-y-5 p-6">
+        <h1 className="text-2xl font-bold text-black dark:text-white">Link this phone to Chati</h1>
+        <p>Continue only if you opened Linked devices on your own computer. Check the numbers on both screens before approving.</p>
+        {isLoggedIn && <p>This browser will sign out of its current session before linking.</p>}
+        <button className="block w-full rounded-lg bg-primary p-3 text-white" onClick={async () => {
+            if (isLoggedIn) await dispatch(LogoutUser(() => {}));
+            setScan(true);
+        }}>{isLoggedIn ? 'Sign out and link this phone' : 'Continue linking'}</button>
+        <button className="text-primary" onClick={() => {setTicket(null); if (isLoggedIn) navigate('/dashboard')}}>Cancel</button>
+    </main>
+    if (scan) return <React.Suspense fallback={<p>Opening camera...</p>}><ScanDevice ticket={ticket} close={() => {setTicket(null);setScan(false)}} /></React.Suspense>
     return (
         <div className='border border-stroke bg-white shadow-default dark:border-strokedark dark:bg-boxdark h-screen'>
             <div className='flex flex-wrap items-center h-full '>

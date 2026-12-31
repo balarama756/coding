@@ -1,9 +1,7 @@
 import React from 'react'
 import { ChatList, MessageInbox } from '../section/chat'
-import GifModal from '../components/GifModal'
+import FileComposer from '../components/FileComposer'
 import VoiceRecorder from '../components/VoiceRecorder'
-import MediaPicker from '../components/MediaPicker'
-import DocumentPicker from '../components/DocumentPicker'
 import { useSelector } from 'react-redux'
 
 export default function Messages() {
@@ -22,10 +20,8 @@ export default function Messages() {
         </div>
       </div>
 
-      <GifModal />
+      <FileComposer />
       <VoiceRecorder />
-      <MediaPicker />
-      <DocumentPicker />
     </>
   )
 }

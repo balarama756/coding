@@ -28,6 +28,9 @@ const deleteMessageHandler = async (socket, data, io) => {
 
 
         if (!updatedMessage) return socket.emit('error', { message: 'Only the author can delete for everyone' });
+        if (deleteForEveryone && updatedMessage.upload) {
+            await require('../Models/AttachmentChunk').Chunk.deleteMany({upload:updatedMessage.upload,chat:conversationId});
+        }
         conversation.participants.forEach(p => {
             if (!deleteForEveryone && p._id.toString() !== userId) return;
             if (p.socketId) {

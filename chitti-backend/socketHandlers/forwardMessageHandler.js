@@ -13,6 +13,7 @@ const forwardMessageHandler = async (socket, data, io) => {
         if (!source || !conversation || original.deletedFor?.some(id => id.toString() === authorId)) {
             return socket.emit('error', { message: 'Not authorized to forward this message' });
         }
+        if (original.upload) return socket.emit('error', { message: 'Download and attach this file in the new chat.' });
         if (original.content?.startsWith('E2EE::')) {
             return socket.emit('error', { message: 'Encrypted messages cannot be forwarded by the server. Copy and send the text instead.' });
         }

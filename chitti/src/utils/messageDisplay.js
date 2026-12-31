@@ -1,6 +1,8 @@
+import { prefix, unpack } from './filePayload.js';
 import { isEncryptedPayload } from './e2ee.js';
 
 export function displayMessageText(content) {
+    if (content?.startsWith(prefix)) return unpack(content)?.caption || 'Attachment';
     return isEncryptedPayload(content) ? 'Encrypted message' : (content || '');
 }
 

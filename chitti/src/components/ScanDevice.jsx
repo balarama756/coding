@@ -1,3 +1,4 @@
+import { readTicket } from '../utils/qrLink'
 import { useEffect, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
@@ -9,7 +10,7 @@ import { loginSuccess } from '../redux/slices/auth'
 import { saveStoredKeys, slot } from '../utils/e2ee'
 import { newDeviceIdentity } from '../utils/linkDevice'
 
-export default function ScanDevice({ close }) {
+export default function ScanDevice({ close, ticket }) {
   const camera = useRef(null)
   const [code,setCode] = useState('')
   const [error,setError] = useState('')
@@ -62,22 +63,23 @@ export default function ScanDevice({ close }) {
           context.drawImage(video,0,0,canvas.width,canvas.height)
           const pixels = context.getImageData(0,0,canvas.width,canvas.height)
           const result = jsQR(pixels.data,pixels.width,pixels.height)
-          const match = /^chati:link:v1:([A-Za-z0-9_-]{43})$/.exec(result?.data)
-          if (match) { pair(match[1]).catch(fail); return }
+          const found = readTicket(result?.data,window.location.origin)
+          if (found) { pair(found).catch(fail); return }
         }
         timer = setTimeout(scan,180)
       }
       scan()
     }
-    start().catch(()=>{stop();if(active)setError('Allow camera access in your browser or sign in with your email.')})
+    if (ticket) pair(ticket).catch(fail)
+    else start().catch(()=>{stop();if(active)setError('Allow camera access in your browser or sign in with your email.')})
     return () => { active=false; clearTimeout(timer); stop() }
-  },[dispatch,navigate])
+  },[dispatch,navigate,ticket])
   return <main className="mx-auto max-w-md space-y-5 p-6">
     <h1 className="text-2xl font-bold text-black dark:text-white">Link this device</h1>
     {error ? <p role="alert" className="text-red">{error}</p> : code ? <>
       <strong className="text-3xl tracking-widest">{code}</strong>
       <p>Check that the numbers match, then approve on your original device. Keep this page open.</p>
-    </> : <>
+    </> : ticket ? <p>Checking link...</p> : <>
       <p>On your own computer, open Profile &gt; Linked devices &gt; Link a device. Scan only the QR code you created.</p>
       <video className="max-h-[55dvh] w-full rounded-xl bg-black" ref={camera} muted playsInline autoPlay />
     </>}

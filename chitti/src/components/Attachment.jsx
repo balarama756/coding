@@ -62,17 +62,18 @@ export default function Attachment() {
 
             <div ref={dropdown}
                 onFocus={() => setDropdownOpen(true)}
-                onBlur={() => setDropdownOpen(false)}
                 className={`composer-popup w-54 space-y-1 rounded-sm border border-stroke bg-white
                p-1.5 shadow-default dark:border-strokedark dark:bg-boxdark ${dropdownOpen === true ? 'block' : 'hidden'}`}>
 
                 <button type='button' onClick={() => {
+                    setDropdownOpen(false);
                     dispatch(ToggleMediaModal(true));
                 }} className='flex w-full items-center gap-2 rounded-sm px-4 py-1.5 text-left text-sm hover:bg-gray dark:hover:bg-meta-4'>
                     <Image size={20} />
                     Images & Videos
                 </button>
                 <button type='button' onClick={() => {
+                    setDropdownOpen(false);
                     dispatch(ToggleDocumentModal(true));
                 }} className='flex w-full items-center gap-2 rounded-sm px-4 py-1.5 text-left text-sm hover:bg-gray dark:hover:bg-meta-4'>
                     <File size={20} />

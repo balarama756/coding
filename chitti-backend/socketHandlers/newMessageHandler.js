@@ -4,31 +4,40 @@ const Message = require("../Models/Message");
 const newMessageHandler = async (socket, data, io, ack) => {
 
 
-    const { message, conversationId } = data;
+    const { message, conversationId } = data || {};
+    const reject = reason => {
+        if (typeof ack === 'function') return ack({error:reason});
+        socket.emit('error',{message:reason});
+    };
+    if (!message) return reject('Missing message');
     const authenticatedUserId = socket.user?.userId;
 
-    const { content, media, audioUrl, document, type, giphyUrl, replyTo } = message;
+    const { content, audioUrl, type, replyTo } = message;
 
+    let committedUpload;
     try {
         //  1. Find the conversationId and verify participant membership
         const conversation = await Conversation.findById(conversationId);
 
         if (!conversation) {
-            return socket.emit('error', { message: 'Conversation not found!' });
+            return reject('Conversation not found!');
         }
 
         const isParticipant = conversation.participants.some(
             (id) => id.toString() === authenticatedUserId
         );
         if (!isParticipant) {
-            return socket.emit('error', { message: 'Not authorized for this conversation!' });
+            return reject('Not authorized for this conversation!');
         }
 
         if (replyTo && !conversation.messages.some(id => id.toString() === replyTo)) {
-            return socket.emit('error', { message: 'Reply must belong to this conversation' });
+            return reject('Reply must belong to this conversation');
         }
 
-        if (!conversation.isGroup && type === 'Text') {
+        const attachment = ['Media','Document','Giphy'].includes(type) || (type === 'Audio' && message.upload);
+        if (attachment && (!content || typeof content !== 'string' || content.length>200000))
+            return reject('Missing attachment details. Refresh and try again.');
+        if (!conversation.isGroup && (type === 'Text' || attachment)) {
             const participants = await require('../Models/User').find({
                 _id: { $in: conversation.participants }
             }).select('publicKey sessionVersion');
@@ -38,19 +47,27 @@ const newMessageHandler = async (socket, data, io, ack) => {
             const stale = keys.length > 2 || data.devices ? JSON.stringify(keys) !== JSON.stringify(data.devices) : false;
             if (stale || !sender?.publicKey || !peer?.publicKey || data.senderKey !== sender.publicKey ||
                 data.peerKey !== peer.publicKey || typeof content !== 'string' || !content.startsWith('E2EE::')) {
-                if (typeof ack === 'function') ack({ stale: true });
-                return socket.emit('error', { message: 'Chat keys changed. Refresh before sending again.' });
+                if (typeof ack === 'function') return ack({ stale: true, error: 'Chat keys changed. Refresh before sending again.' });
+                return reject('Chat keys changed. Refresh before sending again.');
             }
         }
 
+        const upload = attachment && type !== 'Giphy' ? message.upload : undefined;
+        if (attachment && type !== 'Giphy' &&
+            !await require('../Models/AttachmentChunk').commitUpload(upload,authenticatedUserId,conversationId,type))
+            return reject('Upload incomplete or too large. Please try again.');
+
+        committedUpload = upload;
+
         // 2. Create a new Message using the authenticated socket user as author
         const newMessage = await Message.create({
-            author: authenticatedUserId, content, media, audioUrl, document, type, giphyUrl, replyTo: replyTo || null
+            author: authenticatedUserId, content, upload, audioUrl: !attachment && type === 'Audio' ? audioUrl : undefined, type, replyTo: replyTo || null
         });
 
         // 3. Push the messageId to mesaages array in conversation
         conversation.messages.push(newMessage._id);
         await conversation.save();
+        committedUpload = undefined;
 
         // 4. Populate replyTo on the new message before emitting
         const populatedMessage = await Message.findById(newMessage._id).populate({ path: 'replyTo', select: 'content author' });
@@ -62,8 +79,13 @@ const newMessageHandler = async (socket, data, io, ack) => {
         });
     }
     catch (error) {
-        console.log('Error hanadling new message:', error);
-        socket.emit('error', { message: 'Failed to send message' });
+        if (committedUpload) {
+            await require('../Models/AttachmentChunk').Chunk.deleteMany({
+                upload: committedUpload, owner: authenticatedUserId, chat: conversationId
+            }).catch(() => console.error('Attachment cleanup failed'));
+        }
+        console.error('Unable to save chat message');
+        reject('Failed to send message');
 
     }
 };

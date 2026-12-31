@@ -142,9 +142,9 @@ exports.startConversation = catchAsync(async (req, res, next) => {
         let newConversation = await Conversation.create({
             participants: [userId, _id]
         });
-
+        
         newConversation = await Conversation.findById(newConversation._id).populate('messages').populate('participants'); // Corrected from conversation to Conversation
-
+        
 
         return res.status(201).json({
             status: 'success',
@@ -319,10 +319,8 @@ const writeBackup = mode => catchAsync(async (req, res) => {
     } : { keyBackup: null };
     const result = await User.updateOne(
         { _id: user._id, publicKey: previous, password: user.password, ...condition },
-        {
-            $set: { publicKey, keyBackup: backup }, $addToSet: { previousPublicKeys: previous },
-            $unset: { rotationDigest: 1, rotationExpires: 1 }
-        }
+        { $set: { publicKey, keyBackup: backup }, $addToSet: { previousPublicKeys: previous },
+            $unset: { rotationDigest: 1, rotationExpires: 1 } }
     );
     if (!result.modifiedCount) return res.status(409).json({ message: 'Key changed or verification expired. Reload before continuing.' });
     res.json({ status: 'success' });

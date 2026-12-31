@@ -1,3 +1,4 @@
+import { unpack, prefix } from '../../utils/filePayload';
 import api from '../../utils/axios';
 import { useState, useEffect, useRef } from 'react';
 import { Gif, Microphone, PaperPlaneTilt, Phone, VideoCamera, MagnifyingGlass, PushPin, X, ArrowLeft, LockSimple } from '@phosphor-icons/react';
@@ -110,7 +111,10 @@ export default function Inbox() {
         const decryptedReply = msg.replyTo && typeof msg.replyTo === 'object'
             ? { ...msg.replyTo, content: await decryptText(msg.replyTo.content, key?.read) }
             : msg.replyTo;
-        return { ...msg, _encrypted: isEncryptedPayload(msg.content), content: decryptedContent, replyTo: decryptedReply };
+        const file = msg.type !== 'Text' && decryptedContent?.startsWith(prefix) ? unpack(decryptedContent) : null;
+        const visible = file ? file.caption : decryptedContent?.startsWith(prefix) ? 'Attachment unavailable' : decryptedContent;
+        if (decryptedReply?.content?.startsWith(prefix)) decryptedReply.content = displayMessageText(decryptedReply.content);
+        return { ...msg, file, _encrypted: isEncryptedPayload(msg.content), content: visible, replyTo: decryptedReply };
     };
 
     // Mark messages as seen when conversation opens
@@ -154,7 +158,7 @@ export default function Inbox() {
                 playNotificationChime();
                 showBrowserNotification(
                     otherParticipant?.name || 'New Message',
-                    decryptedMsg?.content?.startsWith('E2EE::') ? '🔒 New encrypted message' : (decryptedMsg?.content || 'Sent a message')
+                    (decryptedMsg?.content?.startsWith('E2EE::') || decryptedMsg?.content?.startsWith(prefix)) ? '🔒 New encrypted message' : (decryptedMsg?.content || 'Sent a message')
                 );
             }
 
@@ -252,6 +256,7 @@ export default function Inbox() {
                 replyTo: replyTo?._id || null,
             },
         }, (err, result) => {
+            if (result?.error) toast.error(result.error);
             if (result?.stale && activeIdRef.current === conversationId) {
                 setInputValue(current => current || plain);
             }
@@ -458,7 +463,7 @@ export default function Inbox() {
 
                             if (deletedForMe && !msg._deleted) return null;
 
-                            if (msg.type === 'Audio' && !isDeleted) {
+                            if (msg.type === 'Audio' && msg.audioUrl && !isDeleted) {
                                 return (
                                     <VoiceMessage
                                         key={msg._id || index}
@@ -477,7 +482,9 @@ export default function Inbox() {
                                     key={msg._id || index}
                                     messageId={msg._id}
                                     author={authorName}
-                                    content={msg.content}
+                                    content={msg.content || (msg.type !== 'Text' && !msg.file ? 'Attachment unavailable. Please ask the sender to resend it.' : '')}
+                                    file={msg.file}
+                                    type={msg.type}
                                     incoming={!isOwn}
                                     timestamp={formatTime(msg.createdAt)}
                                     seenBy={msg.seenBy || []}
@@ -542,7 +549,7 @@ export default function Inbox() {
                                 <PaperPlaneTilt size={20} weight='bold' />
                             </button>
                         </form>
-                        {gifOpen && <div className="composer-popup"><Giphy /></div>}
+                        {gifOpen && <div className="composer-popup"><Giphy onSelect={() => setGifOpen(false)} /></div>}
                     </div>
                 )}
             </div>
