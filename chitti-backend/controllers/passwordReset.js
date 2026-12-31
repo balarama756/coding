@@ -9,21 +9,35 @@ const digest = token => createHash('sha256').update(token).digest('hex');
 const invalid = { status: 'error', message: 'This link is invalid or expired. Request a new link.' };
 
 async function sendLink(email) {
-    const base = new URL(process.env.CLIENT_URL);
-    if (base.protocol !== 'https:' && !(base.protocol === 'http:' && base.hostname === 'localhost' &&
-        process.env.NODE_ENV !== 'production' && !process.env.RENDER)) throw Error('Invalid client origin');
+    let base;
+    try {
+        base = new URL(process.env.CLIENT_URL);
+        if (base.protocol !== 'https:' && !(base.protocol === 'http:' && base.hostname === 'localhost' &&
+            process.env.NODE_ENV !== 'production' && !process.env.RENDER)) throw Error();
+    } catch {
+        console.error('Password reset failed: check CLIENT_URL (HTTPS frontend origin required)');
+        return;
+    }
     const token = randomBytes(32).toString('hex');
     const now = Date.now();
     const user = await User.findOneAndUpdate({
         email, verified: true,
         $or: [{ resetExpires: { $exists: false } }, { resetExpires: { $lte: new Date(now + 14 * 60000) } }],
     }, { $set: { resetDigest: digest(token), resetExpires: new Date(now + 15 * 60000) } });
-    if (user) await mail({ email: user.email, resetLink: base.origin + '/auth/reset-password#' + token });
+    if (user) {
+        try {
+            await mail({ email: user.email, resetLink: base.origin + '/auth/reset-password#' + token });
+        } catch {
+            // Remove only this failed attempt so a retry can proceed immediately.
+            await User.updateOne({ _id: user._id, resetDigest: digest(token) },
+                { $unset: { resetDigest: 1, resetExpires: 1 } });
+        }
+    }
 }
 
 exports.requestReset = (req, res) => {
     res.json({ message: 'If a verified account exists, a reset link will arrive shortly. Check your spam folder too.' });
-    sendLink(req.body.email).catch(() => console.error('Could not send password reset email.'));
+    sendLink(req.body.email).catch(() => console.error('Password reset failed during token generation or database update.'));
 };
 
 exports.resetPassword = catchAsync(async (req, res) => {
