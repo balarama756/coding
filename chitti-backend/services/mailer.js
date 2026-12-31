@@ -20,6 +20,9 @@ function classify(error) {
 }
 
 module.exports = async ({ name, otp, email, resetLink }) => {
+    if (process.env.MAIL_PROVIDER === 'gmail') {
+        return require('./gmail')({ email, otp, resetLink });
+    }
     const key = process.env.RESEND_API_KEY?.trim();
     if (!key) throw deliveryError('missing RESEND_API_KEY');
     const resend = new Resend(key);
