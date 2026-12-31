@@ -1,7 +1,7 @@
 const Conversation = require("../Models/Conversation");
 const Message = require("../Models/Message");
 
-const newMessageHandler = async (socket, data, io) => {
+const newMessageHandler = async (socket, data, io, ack) => {
 
 
     const { message, conversationId } = data;
@@ -28,6 +28,19 @@ const newMessageHandler = async (socket, data, io) => {
             return socket.emit('error', { message: 'Reply must belong to this conversation' });
         }
 
+        if (!conversation.isGroup && type === 'Text') {
+            const participants = await require('../Models/User').find({
+                _id: { $in: conversation.participants }
+            }).select('publicKey');
+            const sender = participants.find(p => p.id === authenticatedUserId);
+            const peer = participants.find(p => p.id !== authenticatedUserId);
+            if (!sender?.publicKey || !peer?.publicKey || data.senderKey !== sender.publicKey ||
+                data.peerKey !== peer.publicKey || typeof content !== 'string' || !content.startsWith('E2EE::')) {
+                if (typeof ack === 'function') ack({ stale: true });
+                return socket.emit('error', { message: 'Chat keys changed. Refresh before sending again.' });
+            }
+        }
+
         // 2. Create a new Message using the authenticated socket user as author
         const newMessage = await Message.create({
             author: authenticatedUserId, content, media, audioUrl, document, type, giphyUrl, replyTo: replyTo || null
@@ -40,22 +53,10 @@ const newMessageHandler = async (socket, data, io) => {
         // 4. Populate replyTo on the new message before emitting
         const populatedMessage = await Message.findById(newMessage._id).populate({ path: 'replyTo', select: 'content author' });
 
-        // 5. Populate the conversation with participants to find online users
-        const updatedConversation = await Conversation.findById(conversationId).populate('participants');
-
-        //6. Find the participants who are online (status === 'Online') and have a socketId
-        const onlineParticipants = updatedConversation.participants.filter(
-            (participant) => participant.status === 'Online' && participant.socketId 
-        );
-        console.log(onlineParticipants);
-
-        //7. Emit 'new-direct-message' event to online participants
-        onlineParticipants.forEach((participant) => {
-            console.log(participant.socketId);
-            io.to(participant.socketId).emit('new-direct-message', {
-               conversationId: conversationId,
-               message: populatedMessage,
-            })
+        if (typeof ack === 'function') ack({ sent: true });
+        // Every authenticated device joins its account room.
+        io.to(conversation.participants.map(id => 'account:' + id)).emit('new-direct-message', {
+            conversationId, message: populatedMessage,
         });
     }
     catch (error) {

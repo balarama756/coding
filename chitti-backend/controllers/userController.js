@@ -249,21 +249,48 @@ exports.getUnreadCount = catchAsync(async (req, res, next) => {
     res.status(200).json({ status: 'success', data: { unreadCounts } });
 });
 
-// UPDATE E2EE PUBLIC KEY
-exports.updatePublicKey = catchAsync(async (req, res, next) => {
+function validPublicKey(value) {
+    if (typeof value !== 'string' || value.length > 512) return false;
+    try {
+        const jwk = JSON.parse(value);
+        if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' ||
+            Object.keys(jwk).some(k => !['kty', 'crv', 'x', 'y', 'ext', 'key_ops'].includes(k))) return false;
+        require('node:crypto').createPublicKey({ key: jwk, format: 'jwk' });
+        return true;
+    } catch { return false; }
+}
+
+// First registration only. Older clients must never replace an existing identity.
+exports.updatePublicKey = catchAsync(async (req, res) => {
     const { publicKey } = req.body;
-    if (!publicKey || typeof publicKey !== 'string') {
-        return res.status(400).json({ status: 'error', message: 'Valid publicKey is required' });
-    }
-
-    const updatedUser = await User.findByIdAndUpdate(
-        req.user._id,
-        { publicKey },
-        { new: true }
+    if (!validPublicKey(publicKey)) return res.status(400).json({ message: 'Invalid public key' });
+    const user = await User.findOneAndUpdate(
+        { _id: req.user._id, publicKey: null, keyBackup: null },
+        { $set: { publicKey } }, { new: true }
     ).select('publicKey');
+    if (!user) return res.status(409).json({ message: 'Key already registered. Reload to link this device.' });
+    res.json({ status: 'success', data: { publicKey } });
+});
 
-    res.status(200).json({
-        status: 'success',
-        data: { publicKey: updatedUser.publicKey },
-    });
+exports.getKeyBackup = catchAsync(async (req, res) => {
+    const user = await User.findById(req.user._id).select('publicKey keyBackup');
+    res.set('Cache-Control', 'no-store').json({ publicKey: user.publicKey, backup: user.keyBackup || null });
+});
+
+exports.createKeyBackup = catchAsync(async (req, res) => {
+    const { password, publicKey, previous, backup } = req.body;
+    if (!validPublicKey(publicKey) || typeof previous !== 'string' || typeof password !== 'string' ||
+        typeof backup !== 'string' || !/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{100,2048}$/.test(backup))
+        return res.status(400).json({ message: 'Invalid backup request' });
+    const user = await User.findById(req.user._id).select('+password +passwordIntegrity');
+    if (!user.verifyPasswordIntegrity() || !(await user.correctPassword(password, user.password)))
+        return res.status(403).json({ message: 'Check your current account password.' });
+    const result = await User.updateOne(
+        { _id: user._id, publicKey: previous, keyBackup: null, password: user.password },
+        { $set: { publicKey, keyBackup: backup }, $addToSet: { previousPublicKeys: previous } }
+    );
+    if (!result.modifiedCount) return res.status(409).json({ message: 'Key changed. Reload before continuing.' });
+    const contacts = await Conversation.distinct('participants', { participants: user._id });
+    req.app.get('io')?.to([...contacts, user.id].map(id => 'account:' + id)).emit('chat-key-changed', user.id);
+    res.json({ status: 'success' });
 });

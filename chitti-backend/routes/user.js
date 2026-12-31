@@ -9,6 +9,8 @@ router.get('/me', userController.getMe);
 router.patch('/me', userController.updateMe);
 router.patch('/avatar', userController.updateAvatar);
 router.patch('/password', userController.updatePassword);
+router.get('/key-backup', userController.getKeyBackup);
+router.post('/key-backup', require('express-rate-limit')({ windowMs: 900000, max: 8 }), userController.createKeyBackup);
 router.patch('/public-key', userController.updatePublicKey);
 
 router.get('/users', userController.getUsers);

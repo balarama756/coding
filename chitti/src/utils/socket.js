@@ -1,3 +1,4 @@
+import { toast } from 'react-toastify';
 import { io } from 'socket.io-client';
 
 let socket = null;
@@ -11,6 +12,10 @@ export const connectSocket = (token) => {
             reconnection: true,
             reconnectionAttempts: 5,
             reconnectionDelay: 1000,
+        });
+
+        socket.on('chat-key-changed', () => {
+            toast.info('A chat key changed. Refresh before sending another direct message.', { autoClose: false });
         });
 
         socket.on('connect', () => {

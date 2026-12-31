@@ -1,9 +1,12 @@
+import { useSelector } from 'react-redux';
 import { useEffect, useState } from 'react';
-import { decryptText, deriveSharedAesKey, getPrivateKey, isEncryptedPayload } from '../utils/e2ee';
+import { decryptText, conversationKeys, isEncryptedPayload } from '../utils/e2ee';
 import { messagePreview } from '../utils/messageDisplay';
 
 export default function ConversationPreview({ conversation, userId }) {
     const message = conversation.messages?.at(-1);
+    const own = useSelector(state => state.auth.user?.publicKey);
+    const previous = conversation.participants?.find(p => p._id !== userId)?.previousPublicKeys;
     const publicKey = conversation.isGroup ? null : conversation.participants?.find(p => p._id !== userId)?.publicKey;
     const content = message?.content;
     const [preview, setPreview] = useState(null);
@@ -12,14 +15,13 @@ export default function ConversationPreview({ conversation, userId }) {
         setPreview(null);
         if (isEncryptedPayload(content) && publicKey && userId) {
             (async () => {
-                const privateKey = await getPrivateKey(userId);
-                const key = await deriveSharedAesKey(privateKey, publicKey);
+                const { read: key } = await conversationKeys(userId, own, publicKey, previous);
                 const text = await decryptText(content, key);
                 if (!cancelled) setPreview({ content, publicKey, userId, text });
             })().catch(() => { /* Keep the encrypted placeholder if local keys are unavailable. */ });
         }
         return () => { cancelled = true; };
-    }, [content, publicKey, userId]);
+    }, [content, publicKey, userId, own, previous]);
     const text = preview?.content === content && preview?.publicKey === publicKey && preview?.userId === userId
         ? preview.text : content;
     return messagePreview(message ? { ...message, content: text } : null, userId);

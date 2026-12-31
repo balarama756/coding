@@ -33,8 +33,8 @@ const registerSocketServer = (server) => {
         socket.on('disconnect', () => {
             disconnectHandler(socket);
         });
-        socket.on('new-message', (data) => {
-            newMessageHandler(socket, data, io);
+        socket.on('new-message', (data, ack) => {
+            newMessageHandler(socket, data, io, ack);
         });
         socket.on('direct-chat-history', (data) => {
             chatHistoryHandler(socket, data);

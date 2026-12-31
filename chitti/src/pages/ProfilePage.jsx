@@ -1,3 +1,4 @@
+import ChatRecovery from '../components/ChatRecovery'
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ProfileForm, UpdatePasswordForm } from '../section/Profile';
@@ -8,7 +9,7 @@ export default function ProfilePage() {
   const activeClasses = 'text-primary border-primary';
   const inactiveClasses = 'border-transparent';
   return (
-    <div className='w-full rounded-sm border border-stroke bg-white py-7.5 px-20 shadow-default dark:border-strokedark dark:bg-boxdark'>
+    <div className='w-full rounded-sm border border-stroke bg-white py-7.5 px-5 sm:px-12 shadow-default dark:border-strokedark dark:bg-boxdark'>
 
       {/* Buttons for tabs */}
       <div className='mb-6 flex flex-wrap gap-5 border-b border-stroke dark:border-strokedark sm:gap-10'>
@@ -27,8 +28,9 @@ export default function ProfilePage() {
           Update password
 
         </Link>
+        <button className={openTab === 3 ? activeClasses : inactiveClasses} onClick={() => setOpenTab(3)}>Chat recovery</button>
       </div>
-
+      {openTab === 3 && <ChatRecovery />}
 
       {/* Content for tabs */}
       <div>

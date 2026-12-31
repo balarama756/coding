@@ -73,6 +73,8 @@ const userSchema = new mongoose.Schema(
         lastSeen: { type: Date },
         blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
         publicKey: { type: String },
+        previousPublicKeys: { type: [String], default: undefined },
+        keyBackup: { type: String, select: false },
     },
     {
         timestamps: true,

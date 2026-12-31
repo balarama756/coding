@@ -16,7 +16,7 @@ import { addMessage, setMessages, setTyping, updateMessageSeen, updateMessageRea
 import { updateConversationLastMessage, incrementUnread, setActiveConversation } from '../../redux/slices/conversation';
 import { toast } from 'react-toastify';
 import { displayMessageText, searchLocalMessages } from '../../utils/messageDisplay';
-import { getPrivateKey, deriveSharedAesKey, encryptText, decryptText, isEncryptedPayload } from '../../utils/e2ee';
+import { conversationKeys, encryptText, decryptText, isEncryptedPayload } from '../../utils/e2ee';
 import { playNotificationChime, showBrowserNotification } from '../../utils/notifications';
 
 export default function Inbox() {
@@ -92,23 +92,22 @@ export default function Inbox() {
         const keyPromise = (async () => {
             if (isGroup || !user?._id || !otherParticipant?.publicKey) return null;
             try {
-                const privateKey = await getPrivateKey(user._id);
-                return await deriveSharedAesKey(privateKey, otherParticipant.publicKey);
+                return await conversationKeys(user._id, user.publicKey, otherParticipant.publicKey, otherParticipant.previousPublicKeys);
             } catch (error) {
                 console.error('Unable to initialize message encryption:', error);
                 return null;
             }
         })();
         keyPromiseRef.current = keyPromise;
-        keyPromise.then(key => { if (!cancelled) setSharedKey(key); });
+        keyPromise.then(key => { if (!cancelled) setSharedKey(key?.send); });
         return () => { cancelled = true; };
-    }, [activeConversation?._id, isGroup, user?._id, otherParticipant?.publicKey]);
+    }, [activeConversation?._id, isGroup, user?._id, user?.publicKey, otherParticipant?.publicKey]);
 
     const decryptMessageObj = async (msg, key) => {
         if (!msg) return msg;
-        const decryptedContent = await decryptText(msg.content, key);
+        const decryptedContent = await decryptText(msg.content, key?.read);
         const decryptedReply = msg.replyTo && typeof msg.replyTo === 'object'
-            ? { ...msg.replyTo, content: await decryptText(msg.replyTo.content, key) }
+            ? { ...msg.replyTo, content: await decryptText(msg.replyTo.content, key?.read) }
             : msg.replyTo;
         return { ...msg, _encrypted: isEncryptedPayload(msg.content), content: decryptedContent, replyTo: decryptedReply };
     };
@@ -211,7 +210,7 @@ export default function Inbox() {
             socket.off('message-deleted');
             socket.off('pin-updated');
         };
-    }, [activeConversation?._id]);
+    }, [activeConversation?._id, user?.publicKey, otherParticipant?.publicKey]);
 
     const handleSendMessage = async (e) => {
         e.preventDefault();
@@ -223,14 +222,16 @@ export default function Inbox() {
         const conversationId = activeConversation._id;
         const key = await keyPromiseRef.current;
         if (activeIdRef.current !== conversationId) return;
-        if (!isGroup && otherParticipant?.publicKey && !key) {
-            toast.error('Encryption is unavailable on this device. Your message has not been sent.');
+        if (!isGroup && !key?.send) {
+            toast.error('Message not sent. Both users need chat keys. Open Profile > Chat recovery to link this browser.');
             return;
         }
-        const payloadContent = key ? await encryptText(plain, key) : plain;
+        const payloadContent = isGroup ? plain : await encryptText(plain, key.send);
         if (activeIdRef.current !== conversationId) return;
 
-        socket.emit('new-message', {
+        socket.timeout(15000).emit('new-message', {
+            senderKey: user?.publicKey,
+            peerKey: otherParticipant?.publicKey,
             conversationId: activeConversation._id,
             message: {
                 author: user?._id,
@@ -238,6 +239,11 @@ export default function Inbox() {
                 type: 'Text',
                 replyTo: replyTo?._id || null,
             },
+        }, (err, result) => {
+            if (result?.stale && activeIdRef.current === conversationId) {
+                setInputValue(current => current || plain);
+            }
+            if (err) toast.info('Delivery unconfirmed. Check the chat before retrying.');
         });
 
         setInputValue('');

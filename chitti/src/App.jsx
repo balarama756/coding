@@ -36,6 +36,7 @@ export default function App() {
           dispatch(updateUser(freshUser));
 
           try {
+            if (freshUser.publicKey) return;
             const keys = await ensureUserKeyPair(freshUser._id);
             if (keys?.publicKeyJwk && freshUser.publicKey !== keys.publicKeyJwk) {
               await updatePublicKey(keys.publicKeyJwk);

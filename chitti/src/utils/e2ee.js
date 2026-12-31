@@ -15,7 +15,7 @@ const openKeyDb = () =>
         request.onerror = () => reject(request.error);
     });
 
-const getStoredKeys = async (userId) => {
+export const getStoredKeys = async (userId) => {
     const db = await openKeyDb();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
@@ -25,12 +25,13 @@ const getStoredKeys = async (userId) => {
     });
 };
 
-const saveStoredKeys = async (userId, record) => {
+export const saveStoredKeys = async (userId, record) => {
     const db = await openKeyDb();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const req = tx.objectStore(STORE_NAME).put(record, userId);
-        req.onsuccess = () => resolve();
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
         req.onerror = () => reject(req.error);
     });
 };
@@ -138,12 +139,13 @@ export const decryptText = async (payload, aesKey) => {
         const iv = fromBase64(parts[0]);
         const cipherBytes = fromBase64(parts[1]);
 
-        const plainBuffer = await window.crypto.subtle.decrypt(
-            { name: 'AES-GCM', iv },
-            aesKey,
-            cipherBytes
-        );
-        return new TextDecoder().decode(plainBuffer);
+        for (const key of Array.isArray(aesKey) ? aesKey : [aesKey]) {
+            try {
+                const plainBuffer = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBytes);
+                return new TextDecoder().decode(plainBuffer);
+            } catch { /* Older messages may use a previous key pair. */ }
+        }
+        return 'Encrypted message (open the original browser or restore your chat key)';
     } catch {
         return '🔒 Encrypted message (key unavailable on this device)';
     }
@@ -154,3 +156,32 @@ export const hashPin = async (pin) => {
     const digest = await window.crypto.subtle.digest('SHA-256', encoded);
     return toBase64(digest);
 };
+
+// Keep the legacy userId entry intact. Restored keys have their own slots.
+export const slot = (id, publicKey) => [id, publicKey];
+export async function localIdentity(id, publicKey) {
+    if (!id || !publicKey) return null;
+    const current = await getStoredKeys(slot(id, publicKey));
+    if (current) return current;
+    const legacy = await getStoredKeys(id);
+    return legacy?.publicKeyJwk === publicKey ? legacy : null;
+}
+
+export async function conversationKeys(id, ownPublic, peerPublic, previous = []) {
+    if (!id || !peerPublic) return { send: null, read: [] };
+    const current = await localIdentity(id, ownPublic);
+    const legacy = await getStoredKeys(id);
+    const read = [];
+    let send = null;
+    for (const identity of [current, legacy?.publicKeyJwk !== current?.publicKeyJwk ? legacy : null]) {
+        if (!identity) continue;
+        for (const pub of new Set([peerPublic, ...previous])) {
+            try {
+                const key = await deriveSharedAesKey(identity.privateKey, pub);
+                if (key) read.push(key);
+                if (identity === current && peerPublic === pub) send = key;
+            } catch { /* Ignore malformed historical public keys. */ }
+        }
+    }
+    return { send, read };
+}
