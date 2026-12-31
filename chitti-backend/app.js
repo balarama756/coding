@@ -20,6 +20,7 @@ const cookieParser = require('cookie-parser');
 const session = require('cookie-session');
 
 const app = express();
+if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
 app.use(
     cors({
@@ -58,6 +59,11 @@ app.use(mongosanitize());
 app.use(xss());
 
 app.use(routes);
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+    res.status(status).json({ status: 'error', message: status === 500 ? 'Server error' : 'Invalid request' });
+});
 
 module.exports = app;
 

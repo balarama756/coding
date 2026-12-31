@@ -1,3 +1,4 @@
+import Recovery from './pages/auth/Recovery'
 import React, { useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
@@ -54,6 +55,8 @@ export default function App() {
     <Routes>
       <Route path='/' element={<Navigate to='/auth/login' />} />
       <Route path='/auth/login' element={<Login />} />
+      <Route path='/auth/forgot-password' element={<Recovery key="request" />} />
+      <Route path='/auth/reset-password' element={<Recovery key="reset" reset />} />
       <Route path='/auth/signup' element={<Signup />} />
       <Route path='/auth/verify' element={<Verification />} />
 

@@ -14,10 +14,28 @@ const authLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-router.post('/signup', authLimiter, authController.register, authController.sendOTP);
-router.post('/resend-otp', authLimiter, authController.resendOTP);
-router.post('/verify', authLimiter, authController.verifyOTP);
-router.post('/login', authLimiter, authController.login);
+const recovery = require('../controllers/passwordReset');
+router.use(authLimiter);
+router.post('/reset-password', recovery.resetPassword);
+router.use((req, res, next) => {
+    const path = req.path.toLowerCase().replace(/\/$/, '');
+    const { email, password, otp } = req.body || {};
+    if (typeof email !== 'string' || !require('validator').isEmail(email) ||
+        (path === '/login' && typeof password !== 'string') ||
+        (path === '/verify' && !/^[0-9]{4}$/.test(String(otp)))) {
+        return res.status(400).json({ status: 'error', message: 'Invalid credentials' });
+    }
+    if (path === '/signup' && !require('../utilities/authConfig').validPassword(password)) {
+        return res.status(400).json({ status: 'error', message: 'Use at least 15 characters and at most 72 UTF-8 bytes.' });
+    }
+    next();
+});
+
+router.post('/forgot-password', recovery.requestReset);
+router.post('/signup', authController.register, authController.sendOTP);
+router.post('/resend-otp', authController.resendOTP);
+router.post('/verify', authController.verifyOTP);
+router.post('/login', authController.login);
 
 module.exports = router;
 

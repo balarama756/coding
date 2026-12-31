@@ -27,6 +27,7 @@ const registerSocketServer = (server) => {
         console.log('user connected');
         console.log(socket.id);
 
+        socket.join('account:' + socket.user.userId);
         newConnectionHandler(socket, io);
 
         socket.on('disconnect', () => {
@@ -60,6 +61,7 @@ const registerSocketServer = (server) => {
             pinMessageHandler(socket, data, io);
         });
     });
+    return io;
 };
 
 module.exports = { registerSocketServer };

@@ -1,5 +1,5 @@
 const catchAsync = require("../utilities/catchAsync");
-const otpGenerator = require('otp-generator');
+const { randomInt } = require('node:crypto');
 const User = require("../Models/User");
 const jwt = require('jsonwebtoken');
 const { promisify } = require('util');
@@ -9,8 +9,8 @@ const Mailer = require("../services/mailer");
 
 
 // Sign JWT Token
-const signToken = (userId) =>
-    jwt.sign({ userId }, process.env.TOKEN_KEY, {
+const signToken = (user) =>
+    jwt.sign({ userId: user._id, version: user.sessionVersion }, process.env.TOKEN_KEY, {
         expiresIn: process.env.JWT_EXPIRES_IN || '7d',
     });
 
@@ -31,7 +31,7 @@ exports.register = catchAsync(async (req, res, next) => {
             });
         } else if (existing_user.verified === false) {
             // If the user exists but is not verified, delete them
-            await User.findOneAndDelete({ email });
+            await User.findOneAndDelete({ _id: existing_user._id, verified: false });
         }
     }
 
@@ -52,11 +52,7 @@ exports.register = catchAsync(async (req, res, next) => {
 exports.sendOTP = catchAsync(async (req, res, next) => {
     const { userId } = req;
     //  generate new OTP
-    const new_otp = otpGenerator.generate(4, {
-        upperCaseAlphabets: false,
-        specialChars: false,
-        lowerCaseAlphabets: false,
-    });
+    const new_otp = String(randomInt(1000, 10000));
 
 
 
@@ -71,10 +67,11 @@ exports.sendOTP = catchAsync(async (req, res, next) => {
         { new: true, validateModifiedOnly: true }
     );
 
+    user.otpAttempts = 0;
     user.otp = new_otp;
     await user.save({})
 
-    Mailer({name: user.name, email: user.email, otp: new_otp});
+    await Mailer({name: user.name, email: user.email, otp: new_otp});
 
     res.status(200).json({
         status: 'success',
@@ -89,7 +86,7 @@ exports.resendOTP = catchAsync(async (req, res, next) => {
         email,
     });
 
-    if (!user) {
+    if (!user || user.verified) {
         return res.status(400).json({
             status: 'error',
             message: 'Email is Invalid',
@@ -97,22 +94,19 @@ exports.resendOTP = catchAsync(async (req, res, next) => {
     }
 
     //  generate new OTP
-    const new_otp = otpGenerator.generate(4, {
-        upperCaseAlphabets: false,
-        specialChars: false,
-        lowerCaseAlphabets: false,
-    });
+    const new_otp = String(randomInt(1000, 10000));
     
    
 
     const otp_expiry_time = Date.now() + 10 * 60 * 1000; // 10 Mins after otp is created
 
     user.otp_expiry_time = otp_expiry_time;
+    user.otpAttempts = 0;
     user.otp = new_otp;
 
     await user.save({});
 
-    Mailer({name: user.name, email: user.email, otp: new_otp});
+    await Mailer({name: user.name, email: user.email, otp: new_otp});
 
 
     res.status(200).json({
@@ -132,10 +126,11 @@ exports.verifyOTP = catchAsync(async (req, res, next) => {
 
 
 
-    const user = await User.findOne({
-        email,
+    const user = await User.findOneAndUpdate({
+        email, verified: false,
         otp_expiry_time: { $gt: Date.now() },
-    });
+        $or: [{ otpAttempts: { $lt: 5 } }, { otpAttempts: { $exists: false } }],
+    }, { $inc: { otpAttempts: 1 } }, { new: true }).select('+otp +password +passwordIntegrity');
 
     
 
@@ -152,7 +147,7 @@ exports.verifyOTP = catchAsync(async (req, res, next) => {
             message: 'Email is already verified',
         });
     }
-    if (!(await user.correctOTP(otp, user.otp))) {
+    if (!user.otp || !user.verifyPasswordIntegrity() || !(await user.correctOTP(String(otp), user.otp))) {
        return res.status(400).json(
             {
                 status: 'error',
@@ -160,13 +155,14 @@ exports.verifyOTP = catchAsync(async (req, res, next) => {
             });
     }
 
-    // OTP is correct
-    user.verified = true;
-    user.otp = undefined;
+    // Consume only the still-current, unexpired code once.
+    const confirmed = await User.findOneAndUpdate({
+        _id: user._id, verified: false, otp: user.otp,
+        otp_expiry_time: { $gt: Date.now() },
+    }, { $set: { verified: true }, $unset: { otp: 1, otp_expiry_time: 1 } });
+    if (!confirmed) return res.status(400).json({ status: 'error', message: 'Invalid or expired code' });
 
-    await user.save({ new: true, validateModifiedOnly: true, });
-
-    const token = signToken(user._id);
+    const token = signToken(user);
 
     res.status(200).json({
         status: 'success',
@@ -212,14 +208,10 @@ exports.login = catchAsync(async (req, res, next) => {
     if (!user.verifyPasswordIntegrity()) {
         return res.status(401).json({
             status: 'error',
-            message: 'Account integrity check failed. Password was modified outside the application.',
+            message: 'Unable to sign in. Use Forgot password to recover your account.',
         });
     }
 
-    if (!user.passwordIntegrity) {
-        user.passwordIntegrity = user.computePasswordIntegrity();
-        await user.save({ validateBeforeSave: false });
-    }
 
     if (!user.verified) {
         return res.status(400).json({
@@ -228,7 +220,7 @@ exports.login = catchAsync(async (req, res, next) => {
         });
     }
 
-    const token = signToken(user._id);
+    const token = signToken(user);
 
     res.status(200).json({
         status: 'success',
@@ -270,20 +262,18 @@ exports.protect = catchAsync(async (req, res, next) => {
         }
 
         // 2) Verification of token
-        const decoded = await promisify(jwt.verify)(token, process.env.TOKEN_KEY)
-
-        console.log(decoded);
+        const decoded = await promisify(jwt.verify)(token, process.env.TOKEN_KEY, { algorithms: ['HS256'] });
 
         // 3) Check if user still exists
         const this_user = await User.findById(decoded.userId);
-        if (!this_user) {
+        if (!this_user?.verified) {
             return res.status(401).json({
                 message: 'The user belonging to this token does no longer exists.'
             });
         }
 
         // 4) Check if user changed password after the token was issued
-        if (this_user.changedPasswordAfter(decoded.iat)) {
+        if ((decoded.version ?? 0) !== this_user.sessionVersion || this_user.changedPasswordAfter(decoded.iat)) {
             return res.status(401).json({
                 message: 'User recently changed password! Please log in again.'
             });

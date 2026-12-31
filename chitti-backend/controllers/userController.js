@@ -65,12 +65,15 @@ exports.updateAvatar = catchAsync(async (req, res, next) => {
 // UPDATE PASSWORD
 exports.updatePassword = catchAsync(async (req, res, next) => {
     const { currentPassword, newPassword } = req.body;
+    if (typeof currentPassword !== 'string' || !require('../utilities/authConfig').validPassword(newPassword)) {
+        return res.status(400).json({ status: 'error', message: 'Use at least 15 characters and at most 72 UTF-8 bytes.' });
+    }
 
     const { _id } = req.user;
 
-    const user = await User.findById(_id).select('+password');
+    const user = await User.findById(_id).select('+password +passwordIntegrity');
 
-    if (!(await user.correctPassword(currentPassword, user.password))) {
+    if (!user.verifyPasswordIntegrity() || !(await user.correctPassword(currentPassword, user.password))) {
         return res.status(400).json({
             status: 'error',
             message: 'Current Password is incorrect',
@@ -80,6 +83,11 @@ exports.updatePassword = catchAsync(async (req, res, next) => {
 
     user.password = newPassword;
     user.passwordChangedAt = Date.now();
+    user.sessionVersion += 1;
+    user.set('resetDigest', undefined);
+    user.set('resetExpires', undefined);
+    user.markModified('resetDigest');
+    user.markModified('resetExpires');
 
     await user.save({});
 

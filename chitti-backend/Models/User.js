@@ -38,12 +38,16 @@ const userSchema = new mongoose.Schema(
 
         },
         password: {
+            select: false,
             type: String,
         },
         passwordIntegrity: {
             type: String,
             select: false,
         },
+        sessionVersion: { type: Number, default: 0 },
+        resetDigest: { type: String, select: false },
+        resetExpires: { type: Date, select: false },
         passwordChangedAt: {
             type: Date,
         },
@@ -52,9 +56,12 @@ const userSchema = new mongoose.Schema(
             default: false,
         },
         otp: {
+            select: false,
             type: String,
         },
+        otpAttempts: { type: Number, select: false, default: 0 },
         otp_expiry_time: {
+            select: false,
             type: Date,
         },
         status: {
@@ -81,7 +88,6 @@ userSchema.pre('save', async function (next) {
             // Hash the otp with the cost of 12
             this.otp = await bcrypt.hash(this.otp.toString(), 12);
 
-            console.log(this.otp.toString(), 'FROM PRE SAVE HOOK');
         }
 
 
@@ -115,19 +121,17 @@ userSchema.methods.changedPasswordAfter = function (JWTTimestamp) {
 }
 
 userSchema.methods.computePasswordIntegrity = function () {
-    const secret = process.env.TOKEN_KEY || '';
+    const secret = process.env.PASSWORD_INTEGRITY_KEY;
     return crypto
         .createHmac('sha256', secret)
         .update(`${this._id.toString()}:${this.password}`)
         .digest('hex');
 };
 userSchema.methods.verifyPasswordIntegrity = function () {
-    if (!this.passwordIntegrity) return true; // Legacy account before integrity check
-    const expected = this.computePasswordIntegrity();
-    if (this.passwordIntegrity.length !== expected.length) return false;
+    if (!/^[a-f0-9]{64}$/.test(this.passwordIntegrity || '')) return false;
     return crypto.timingSafeEqual(
-        Buffer.from(this.passwordIntegrity, 'utf8'),
-        Buffer.from(expected, 'utf8')
+        Buffer.from(this.passwordIntegrity, 'hex'),
+        Buffer.from(this.computePasswordIntegrity(), 'hex')
     );
 };
 

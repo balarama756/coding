@@ -1,15 +1,15 @@
 const jwt = require('jsonwebtoken');
-const dotenv = require('dotenv');
-
-dotenv.config({ path: './config.env' });
+const User = require('../Models/User');
 
 const config = process.env;
 
-const verifyTokenSocket = (socket, next) => {
+const verifyTokenSocket = async (socket, next) => {
     const token = socket.handshake.auth?.token;
 
     try {
-        const decoded = jwt.verify(token, config.TOKEN_KEY);
+        const decoded = jwt.verify(token, config.TOKEN_KEY, { algorithms: ['HS256'] });
+        const user = await User.findById(decoded.userId);
+        if (!user?.verified || (decoded.version ?? 0) !== user.sessionVersion || user.changedPasswordAfter(decoded.iat)) throw Error('Invalid session');
         socket.user = decoded;
     }
     catch (err) {

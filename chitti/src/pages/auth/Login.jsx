@@ -31,7 +31,7 @@ export default function Login() {
     })
 
     const onSubmit = async (data) => {
-        console.log(data, 'From Data: Login');
+
 
         await dispatch(LoginUser(data, navigate));
     };
@@ -99,7 +99,7 @@ export default function Login() {
                                     <input
                                         type='password'
                                         {...register('password')}
-                                        placeholder='6+ characters, 1 Capital Letter'
+                                        placeholder='Enter your password'
                                         className={`w-full rounded-lg border bg-transparent py-4 pl-6 pr-10 text-black outline-none
                                         focus:border-primary 
                                         dark:border-form-strokedark
@@ -115,6 +115,7 @@ export default function Login() {
                                 )}
                             </div>
 
+                            <Link className="mb-5 block text-right text-primary hover:underline" to="/auth/forgot-password">Forgot password?</Link>
                             <div className='mb-5'>
                                 <button
                                     type='Submit'
