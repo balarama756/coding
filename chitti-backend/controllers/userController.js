@@ -142,9 +142,9 @@ exports.startConversation = catchAsync(async (req, res, next) => {
         let newConversation = await Conversation.create({
             participants: [userId, _id]
         });
-        
+
         newConversation = await Conversation.findById(newConversation._id).populate('messages').populate('participants'); // Corrected from conversation to Conversation
-        
+
 
         return res.status(201).json({
             status: 'success',
@@ -300,22 +300,29 @@ exports.rotationChallenge = catchAsync(async (req, res) => {
     res.set('Cache-Control', 'no-store').json(challenge);
 });
 
-const writeBackup = replace => catchAsync(async (req, res) => {
-    const { password, publicKey, previous, backup, proof } = req.body;
+const writeBackup = mode => catchAsync(async (req, res) => {
+    const { password, publicKey, previous, backup, proof, confirmReset } = req.body;
+    const isReplace = mode === 'replace';
+    const isReset = mode === 'reset';
     if (!validBackup(req.body) || typeof password !== 'string' ||
-        (replace && (typeof proof !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(proof))))
+        (isReplace && (typeof proof !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(proof))) ||
+        (isReset && confirmReset !== true))
         return res.status(400).json({ message: 'Invalid backup request' });
     const user = await User.findById(req.user._id).select('+password +passwordIntegrity');
     if (!user.verifyPasswordIntegrity() || !(await user.correctPassword(password, user.password)))
         return res.status(403).json({ message: 'Check your current account password.' });
-    const condition = replace ? {
+    const condition = isReplace ? {
         keyBackup: { $ne: null }, rotationExpires: { $gt: new Date() },
         rotationDigest: proofDigest(user.id, previous, publicKey, backup, proof),
+    } : isReset ? {
+        keyBackup: { $ne: null },
     } : { keyBackup: null };
     const result = await User.updateOne(
         { _id: user._id, publicKey: previous, password: user.password, ...condition },
-        { $set: { publicKey, keyBackup: backup }, $addToSet: { previousPublicKeys: previous },
-            $unset: { rotationDigest: 1, rotationExpires: 1 } }
+        {
+            $set: { publicKey, keyBackup: backup }, $addToSet: { previousPublicKeys: previous },
+            $unset: { rotationDigest: 1, rotationExpires: 1 }
+        }
     );
     if (!result.modifiedCount) return res.status(409).json({ message: 'Key changed or verification expired. Reload before continuing.' });
     res.json({ status: 'success' });
@@ -325,5 +332,6 @@ const writeBackup = replace => catchAsync(async (req, res) => {
     } catch { console.warn('Chat key notification unavailable'); }
 });
 
-exports.createKeyBackup = writeBackup(false);
-exports.replaceKeyBackup = writeBackup(true);
+exports.createKeyBackup = writeBackup('create');
+exports.replaceKeyBackup = writeBackup('replace');
+exports.resetKeyBackup = writeBackup('reset');

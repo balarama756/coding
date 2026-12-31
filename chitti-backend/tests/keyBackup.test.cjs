@@ -117,3 +117,40 @@ test('replacement requires the linked key and password, consumes proof once and 
     assert.equal(phone.publicKeyJwk, next.publicKey);
     assert.equal(phone.privateKey.extractable, false);
 });
+
+test('emergency reset replaces lost backup with password and confirmation without original key proof', async () => {
+    const { prepareBackup, unlockBackup } = await import('../../chitti/src/utils/keyBackup.js');
+    const user = new User({ password: 'stored' });
+    const original = await prepareBackup(user.id);
+    const fresh = await prepareBackup(user.id);
+    user.publicKey = original.publicKey;
+    user.keyBackup = original.backup;
+    user.verifyPasswordIntegrity = () => true;
+    user.correctPassword = async p => p === 'correct';
+    User.findById = () => ({ select: async () => user });
+    User.updateOne = async (filter, change) => {
+        if (filter.publicKey !== user.publicKey || !user.keyBackup) return { modifiedCount: 0 };
+        assert.equal(change.$addToSet.previousPublicKeys, original.publicKey);
+        Object.assign(user, change.$set);
+        return { modifiedCount: 1 };
+    };
+    Conversation.distinct = async () => [];
+    const body = { previous: original.publicKey, publicKey: fresh.publicKey, backup: fresh.backup, password: 'correct' };
+    const run = () => new Promise((resolve, reject) => {
+        controller.resetKeyBackup({ user, body, app: { get: () => null } }, {
+            status(code) { this.code = code; return this; },
+            json(data) { resolve({ code: this.code || 200, data }); }
+        }, reject);
+    });
+    assert.equal((await run()).code, 400);
+    body.confirmReset = true;
+    body.password = 'wrong';
+    assert.equal((await run()).code, 403);
+    body.password = 'correct';
+    assert.equal((await run()).code, 200);
+    assert.equal(user.publicKey, fresh.publicKey);
+    assert.equal(user.keyBackup, fresh.backup);
+    await assert.rejects(unlockBackup(user.id, { publicKey: user.publicKey, backup: user.keyBackup }, original.code));
+    const unlocked = await unlockBackup(user.id, { publicKey: user.publicKey, backup: user.keyBackup }, fresh.code);
+    assert.equal(unlocked.publicKeyJwk, fresh.publicKey);
+});
